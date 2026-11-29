@@ -115,7 +115,9 @@ def main():
             item = inspect_blob(info.filename, archive.read(info.filename))
             item["compressed_size"] = info.compress_size
             item["compression_method"] = info.compress_type
-            if info.filename.endswith(".class"):\n                item["class_metadata"] = parse_class_file(info.filename, archive.read(info.filename))\n            jar_report.append(item)
+            if info.filename.endswith(".class"):
+                item["class_metadata"] = parse_class_file(info.filename, archive.read(info.filename))
+            jar_report.append(item)
     sp_bytes = sp.read_bytes()
     sp_report = inspect_blob(sp.name, sp_bytes)
     embedded_sp = read_sp_container(sp_bytes)
