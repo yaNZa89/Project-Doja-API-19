@@ -97,8 +97,7 @@ jobs:
                           lastCodingFailure = exception;
                       } catch (RuntimeException ignored) {
                       }
-                  }                  if (lastCodingFailure != null) throw lastCodingFailure;                  throw new IllegalStateException("No JAM property charsets configured");
-              }
+                  }                  if (lastCodingFailure != null) throw lastCodingFailure;                  throw new IllegalStateException("No JAM property charsets configured");              }
 
           '''
           if "loadJamProperties(java.io.File jamFile)" not in source:
@@ -197,8 +196,7 @@ jobs:
                       throw new IOException("Selected file is not a .jam: " + jamName);
                   }                  if (!normalizedJam.isFile()) {
                       throw new IOException("JAM file does not exist: " + normalizedJam);                  }
-                  java.io.File directory = normalizedJam.getParentFile();
-                  if (directory == null) {
+                  java.io.File directory = normalizedJam.getParentFile();                  if (directory == null) {
                       throw new IOException("JAM must be stored in a directory: " + normalizedJam);
                   }
 
@@ -274,31 +272,49 @@ jobs:
               raise SystemExit(f"Expected exactly one GameIdentity.java, found {len(candidates)}")
           path = candidates[0]
           source = path.read_text(encoding="utf-8")
-          old = "Files.newInputStream(path)"
-          new = "new java.io.FileInputStream(new java.io.File(path.toString()))"
-          count = source.count(old)
-          if count == 0:
-              if new in source:
-                  print("GameIdentity SHA-256 already uses java.io.FileInputStream.")
-              else:
-                  raise SystemExit("Could not locate Files.newInputStream(path) in GameIdentity.java; refusing an uncertain patch.")
-          elif count == 1:
-              source = source.replace(old, new, 1)
+          import re
+          method = re.search(r"\\b(?:public|private|protected)\\s+static\\s+String\\s+sha256\\s*\\([^)]*\\)\\s*\\{", source)
+          if not method:
+              raise SystemExit("Could not locate static String sha256 method in GameIdentity.java")
+          brace = source.find("{", method.start())
+          depth = 0
+          end = None
+          for i in range(brace, len(source)):
+              if source[i] == "{": depth += 1
+              elif source[i] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      end = i + 1
+                      break
+          if end is None:
+              raise SystemExit("Could not parse GameIdentity.sha256 method body")
+          body = source[brace:end]
+          calls = list(re.finditer(r"Files\\.newInputStream\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*\\)", body))
+          if len(calls) == 1:
+              arg = calls[0].group(1)
+              safe = "new java.io.FileInputStream(new java.io.File(" + arg + ".toString()))"
+              body = body[:calls[0].start()] + safe + body[calls[0].end():]
+              source = source[:brace] + body + source[end:]
               path.write_text(source, encoding="utf-8")
-              print("Replaced desugared Files.newInputStream with java.io.FileInputStream in GameIdentity SHA-256.")
+              print("Replaced GameIdentity.sha256 NIO stream with java.io.FileInputStream for " + arg + ".")
+          elif len(calls) == 0 and "new java.io.FileInputStream(new java.io.File(" in body:
+              print("GameIdentity.sha256 already uses java.io.FileInputStream.")
           else:
-              raise SystemExit(f"Expected one Files.newInputStream(path), found {count}")
+              raise SystemExit(f"Expected exactly one simple Files.newInputStream(variable) in sha256; found {len(calls)}")
           check = path.read_text(encoding="utf-8")
-          if old in check:
-              raise SystemExit("NIO input-stream call remains in GameIdentity.java")
+          method_check = re.search(r"\\b(?:public|private|protected)\\s+static\\s+String\\s+sha256\\s*\\([^)]*\\)\\s*\\{", check)
+          if not method_check:
+              raise SystemExit("sha256 method disappeared after patch")
+          check_brace = check.find("{", method_check.start())
+          if "Files.newInputStream(" in check[check_brace:check.find("\\n    }", check_brace)]:
+              raise SystemExit("NIO input-stream call remains in GameIdentity.sha256")
           PY
       - name: Inspect API 19 game scanner NIO calls
         shell: bash
         run: |
           set -euo pipefail          TARGET="$SOURCE_ROOT/app/src/main/java/opendoja/android/HomeActivity.java"
           echo "=== scanGames declaration and body ==="
-          LINE="$(grep -n 'scanGames(' "$TARGET" | head -1 | cut -d: -f1)"
-          if [ -z "$LINE" ]; then echo "::error::scanGames method not found"; exit 1; fi
+          LINE="$(grep -n 'scanGames(' "$TARGET" | head -1 | cut -d: -f1)"          if [ -z "$LINE" ]; then echo "::error::scanGames method not found"; exit 1; fi
           START=$((LINE-8)); [ "$START" -gt 0 ] || START=1
           END=$((LINE+180))
           sed -n "${START},${END}p" "$TARGET"
@@ -397,8 +413,7 @@ jobs:
           fi
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
 
       - name: Accept licenses and install required SDK packages
@@ -497,8 +512,7 @@ jobs:
           kept_classes = 0
           skipped_duplicates = 0
           with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as zout:
-              for item in zin.infolist():
-                  name = item.filename
+              for item in zin.infolist():                  name = item.filename
                   if name.endswith(".class") and __import__("os").path.isfile(__import__("os").path.join(extracted_root, name)):
                       skipped_duplicates += 1
                       continue
@@ -597,8 +611,7 @@ jobs:
                   raise SystemExit("Vibration initialization boundary not found uniquely")
               replacement = vibration.replace(
                   "        DoJaRuntime.setGlobalShutdownCallback",
-                  "        HomeActivity.logSession(this, \"GAME_ACTIVITY_VIBRATION_INIT_DONE\", null);\n        DoJaRuntime.setGlobalShutdownCallback"
-              )
+                  "        HomeActivity.logSession(this, \"GAME_ACTIVITY_VIBRATION_INIT_DONE\", null);\n        DoJaRuntime.setGlobalShutdownCallback"              )
               source = source.replace(vibration, replacement, 1)
 
           host_path = "\n".join([
@@ -698,7 +711,6 @@ jobs:
                   } catch (Throwable sessionLogFailure) {
                       sb.append("  could not enumerate session logs: ").append(sessionLogFailure).append('\\n');
                   }
-
                   sb.append("\\nPocketDoJa crash reports:\\n");
                   try {
                       java.io.File[] crashCandidates = {
@@ -797,8 +809,7 @@ jobs:
           )
           replace_once(
               entry,
-              """            launchThread.setDaemon(true);
-                      launchThread.start();""",
+              """            launchThread.setDaemon(true);                      launchThread.start();""",
               """            launchThread.setDaemon(true);
                       HomeActivity.logSession(this, "GAME_THREAD_START name=" + launchThread.getName(), null);
                       launchThread.start();""",
@@ -897,8 +908,7 @@ jobs:
                   return Collections.unmodifiableSet(copy);
               }
 
-              public static <K, V> Map<K, V> copyMap(Map<? extends K, ? extends V> values) {
-                  if (values == null) throw new NullPointerException("values");
+              public static <K, V> Map<K, V> copyMap(Map<? extends K, ? extends V> values) {                  if (values == null) throw new NullPointerException("values");
                   LinkedHashMap<K, V> copy = new LinkedHashMap<>();
                   for (Map.Entry<? extends K, ? extends V> entry : values.entrySet()) {
                       if (entry.getKey() == null || entry.getValue() == null) {
@@ -997,8 +1007,7 @@ jobs:
           }
           for relative, old in (
               ("opendoja/src/main/java/com/nttdocomo/device/IrRemoteControl.java", "java.lang.Math.multiplyExact(value, (long) multiplier)"),
-              ("opendoja/src/main/java/com/nttdocomo/ui/Graphics.java", "Math.multiplyExact(width, height)"),
-          ):
+              ("opendoja/src/main/java/com/nttdocomo/ui/Graphics.java", "Math.multiplyExact(width, height)"),          ):
               path = root / relative
               source = path.read_text(encoding="utf-8")
               replacement = math_replacements[old]
@@ -1097,8 +1106,7 @@ jobs:
                                           android.os.Environment.DIRECTORY_DOWNLOADS), "pocketdoja-crash.txt"),
                                   new java.io.File(app.getExternalFilesDir(null), "pocketdoja-crash.txt"),
                                   new java.io.File(app.getFilesDir(), "pocketdoja-crash.txt")
-                          };
-                          for (java.io.File destination : destinations) {
+                          };                          for (java.io.File destination : destinations) {
                               try {
                                   java.io.File parent = destination.getParentFile();
                                   if (parent != null) parent.mkdirs();
@@ -1197,8 +1205,7 @@ jobs:
                           try {
                               java.io.File parent = destination.getParentFile();
                               if (parent != null) parent.mkdirs();
-                              try (java.io.FileWriter writer = new java.io.FileWriter(destination, false)) {
-                                  writer.write(report);
+                              try (java.io.FileWriter writer = new java.io.FileWriter(destination, false)) {                                  writer.write(report);
                                   writer.flush();
                               }
                               android.util.Log.e("OpenDoJa", "Crash report saved: " + destination);
@@ -1297,8 +1304,7 @@ jobs:
           )
           replace_once(
               "app/src/main/java/opendoja/android/HomeActivity.java",
-              """        installPocketDoJaCrashReportHandler(this);""",
-              """        installPocketDoJaCrashReportHandler(this);
+              """        installPocketDoJaCrashReportHandler(this);""",              """        installPocketDoJaCrashReportHandler(this);
                   logSession(this, "APP_START build=" + DIAG_BUILD, null);"""
           )
           replace_once(
@@ -1397,8 +1403,7 @@ jobs:
           import android.os.StrictMode.ThreadPolicy;
           import android.os.Build.VERSION;
           import desugar.sun.nio.fs.DesugarDefaultFileSystemProvider;
-          import java.net.URI;
-          import java.nio.file.FileSystem;
+          import java.net.URI;          import java.nio.file.FileSystem;
           import java.nio.file.FileSystems;
           import java.nio.file.spi.FileSystemProvider;
           public final class HybridFileSystemProvider {
@@ -1497,8 +1502,7 @@ jobs:
           if "Re-add every non-class resource" not in source:
               source = source.replace(marker, addition, 1)
               path.write_text(source, encoding="utf-8")
-          print("Patched manual builder to package all non-class classpath resources into APK.")
-          PY
+          print("Patched manual builder to package all non-class classpath resources into APK.")          PY
           grep -n -A20 'Re-add every non-class resource' "$SOURCE_ROOT/tools/build-api19-manual.sh"
           python3 - "$SOURCE_ROOT" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" <<'PY'
           from pathlib import Path
@@ -1597,8 +1601,7 @@ jobs:
           with zipfile.ZipFile(apk) as archive:
               dex_names = sorted(n for n in archive.namelist()
                                  if n == "classes.dex" or
-                                 (n.startswith("classes") and n.endswith(".dex")))              for dex_name in dex_names:
-                  data = archive.read(dex_name)
+                                 (n.startswith("classes") and n.endswith(".dex")))              for dex_name in dex_names:                  data = archive.read(dex_name)
                   read_u32 = lambda offset: struct.unpack_from("<I", data, offset)[0]
                   string_count, string_offset = read_u32(56), read_u32(60)
                   type_count, type_offset = read_u32(64), read_u32(68)
