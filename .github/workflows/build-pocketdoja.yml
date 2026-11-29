@@ -1128,6 +1128,26 @@ jobs:
           echo "APK produced: $APK"
           ls -lh "$APK"
 
+          # Assert every Java classpath resource survived final APK assembly.
+          python3 - "$SOURCE_ROOT" "$APK" <<'PY'
+          from pathlib import Path
+          import sys, zipfile
+          root, apk = Path(sys.argv[1]), Path(sys.argv[2])
+          resource_root = root / "opendoja/src/main/resources"
+          expected = {p.relative_to(resource_root).as_posix() for p in resource_root.rglob("*") if p.is_file()}
+          with zipfile.ZipFile(apk) as archive:
+              actual = {name.removeprefix("./") for name in archive.namelist()}
+          missing = sorted(expected - actual)
+          ma3 = {name for name in expected if name.startswith("opendoja/audio/mld/ma3/")}
+          missing_ma3 = sorted(ma3 - actual)
+          if missing:
+              print("Missing classpath resources (first 30):", missing[:30])
+              raise SystemExit(f"APK resource verification failed: {len(missing)} of {len(expected)} resources missing")
+          if len(ma3) != 595 or missing_ma3:
+              raise SystemExit(f"MA3 resource verification failed: expected 595, found in source {len(ma3)}, missing {len(missing_ma3)}")
+          print(f"APK resource verification PASS: {len(expected)} resources present, including all {len(ma3)} MA3 ROM resources.")
+          PY
+
           # Verify actual DEX class definitions, not merely references or strings.
           python3 - "$APK" <<'PY'
           import struct, sys, zipfile
