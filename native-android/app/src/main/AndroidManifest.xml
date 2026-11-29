@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
-    <application android:allowBackup="false" android:label="Monster Hunter i Native" android:theme="@android:style/Theme.Material.NoActionBar" android:hasCode="true">
+    <application android:allowBackup="false" android:label="Monster Hunter i Native" android:theme="@android:style/Theme.Holo.NoActionBar" android:hasCode="true">
         <activity android:name=".MainActivity" android:screenOrientation="portrait" android:configChanges="keyboard|keyboardHidden|orientation|screenSize" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
