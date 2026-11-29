@@ -45,6 +45,27 @@ jobs:
           echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
           test -f "$SOURCE_ROOT/app/src/main/AndroidManifest.xml"
 
+      - name: Ensure Android 4.4 shared-storage write permission for TXT diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT/app/src/main/AndroidManifest.xml" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          permission = '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\\n'
+          if "android.permission.WRITE_EXTERNAL_STORAGE" not in source:
+              if source.count("<application") != 1:
+                  raise SystemExit("Could not uniquely locate application element in AndroidManifest.xml")
+              source = source.replace("<application", permission + "    <application", 1)
+              path.write_text(source, encoding="utf-8")
+          check = path.read_text(encoding="utf-8")
+          if "android.permission.WRITE_EXTERNAL_STORAGE" not in check:
+              raise SystemExit("WRITE_EXTERNAL_STORAGE permission missing after manifest patch")
+          print("Verified WRITE_EXTERNAL_STORAGE is declared for API 19 shared Download/PocketDoJa TXT logs.")
+          PY
+
       - name: Fix API 19 JAM scanner filesystem crash from user Logcat
         shell: bash
         run: |
