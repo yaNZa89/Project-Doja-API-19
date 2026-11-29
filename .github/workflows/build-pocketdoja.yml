@@ -98,7 +98,6 @@ jobs:
                       } catch (RuntimeException ignored) {
                       }
                   }                  if (lastCodingFailure != null) throw lastCodingFailure;                  throw new IllegalStateException("No JAM property charsets configured");              }
-
           '''
           if "loadJamProperties(java.io.File jamFile)" not in source:
               if source.count(marker) != 1:
@@ -197,8 +196,7 @@ jobs:
                   }                  if (!normalizedJam.isFile()) {
                       throw new IOException("JAM file does not exist: " + normalizedJam);                  }
                   java.io.File directory = normalizedJam.getParentFile();                  if (directory == null) {
-                      throw new IOException("JAM must be stored in a directory: " + normalizedJam);
-                  }
+                      throw new IOException("JAM must be stored in a directory: " + normalizedJam);                  }
 
                   String baseName = jamName.substring(0, jamName.length() - 4);
                   java.io.File rewrittenJar = new java.io.File(directory, baseName + ".dex.rewritten.jar");
@@ -273,7 +271,7 @@ jobs:
           path = candidates[0]
           source = path.read_text(encoding="utf-8")
           import re
-          method = re.search(r"\\b(?:public|private|protected)\\s+static\\s+String\\s+sha256\\s*\\([^)]*\\)\\s*\\{", source)
+          method = re.search(r"\b(?:public|private|protected)\s+static\s+String\s+sha256\s*\([^)]*\)\s*\{", source)
           if not method:
               raise SystemExit("Could not locate static String sha256 method in GameIdentity.java")
           brace = source.find("{", method.start())
@@ -289,7 +287,7 @@ jobs:
           if end is None:
               raise SystemExit("Could not parse GameIdentity.sha256 method body")
           body = source[brace:end]
-          calls = list(re.finditer(r"Files\\.newInputStream\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*\\)", body))
+          calls = list(re.finditer(r"Files\.newInputStream\s*\(\s*([A-Za-z_$][\w$]*)\s*\)", body))
           if len(calls) == 1:
               arg = calls[0].group(1)
               safe = "new java.io.FileInputStream(new java.io.File(" + arg + ".toString()))"
@@ -297,16 +295,15 @@ jobs:
               source = source[:brace] + body + source[end:]
               path.write_text(source, encoding="utf-8")
               print("Replaced GameIdentity.sha256 NIO stream with java.io.FileInputStream for " + arg + ".")
-          elif len(calls) == 0 and "new java.io.FileInputStream(new java.io.File(" in body:
-              print("GameIdentity.sha256 already uses java.io.FileInputStream.")
+          elif len(calls) == 0 and "new java.io.FileInputStream(new java.io.File(" in body:              print("GameIdentity.sha256 already uses java.io.FileInputStream.")
           else:
               raise SystemExit(f"Expected exactly one simple Files.newInputStream(variable) in sha256; found {len(calls)}")
           check = path.read_text(encoding="utf-8")
-          method_check = re.search(r"\\b(?:public|private|protected)\\s+static\\s+String\\s+sha256\\s*\\([^)]*\\)\\s*\\{", check)
+          method_check = re.search(r"\b(?:public|private|protected)\s+static\s+String\s+sha256\s*\([^)]*\)\s*\{", check)
           if not method_check:
               raise SystemExit("sha256 method disappeared after patch")
           check_brace = check.find("{", method_check.start())
-          if "Files.newInputStream(" in check[check_brace:check.find("\\n    }", check_brace)]:
+          if "Files.newInputStream(" in check[check_brace:check.find("\n    }", check_brace)]:
               raise SystemExit("NIO input-stream call remains in GameIdentity.sha256")
           PY
       - name: Inspect API 19 game scanner NIO calls
@@ -397,8 +394,7 @@ jobs:
       # tried to resolve the obsolete SDK package named 'tools'.
       - name: Configure preinstalled Android SDK
         shell: bash
-        run: |
-          set -euo pipefail
+        run: |          set -euo pipefail
           SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
             echo "::error::Android SDK was not found on this runner."
@@ -497,8 +493,7 @@ jobs:
               args+=(--desugared-lib "$config")
             fi
             # The manual builder extracts part of the NIO JAR into individual
-            # class-file inputs for L8. Keep those files intact: deleting them
-            # makes L8 fail because their paths are already in its argument list.
+            # class-file inputs for L8. Keep those files intact: deleting them            # makes L8 fail because their paths are already in its argument list.
             # Instead, create a filtered companion JAR containing only entries
             # not already represented by extracted class files.
             desugar_classes="$SOURCE_ROOT/build-manual/desugar-classes"
@@ -597,8 +592,7 @@ jobs:
           if "GAME_ACTIVITY_CRASH_GUARD_READY" not in source:
               if source.count(old) != 1:
                   raise SystemExit("EntryActivity onCreate insertion point is not unique")
-              new = old + "\n        installCrashGuard();\n        androidx.multidex.MultiDex.install(this);\n        HomeActivity.logSession(this, \"API19_MULTIDEX_INSTALL_DONE\", null);\n        HomeActivity.logSession(this, \"GAME_ACTIVITY_CRASH_GUARD_READY\", null);"
-              source = source.replace(old, new, 1)
+              new = old + "\n        installCrashGuard();\n        androidx.multidex.MultiDex.install(this);\n        HomeActivity.logSession(this, \"API19_MULTIDEX_INSTALL_DONE\", null);\n        HomeActivity.logSession(this, \"GAME_ACTIVITY_CRASH_GUARD_READY\", null);"              source = source.replace(old, new, 1)
 
           vibration = "\n".join([
               "        try {",
@@ -697,8 +691,7 @@ jobs:
                                   if (!duplicate) sessionLogs.add(file);
                               }
                           }
-                      }
-                      java.util.Collections.sort(sessionLogs, (a, b) ->
+                      }                      java.util.Collections.sort(sessionLogs, (a, b) ->
                               Long.compare(b.lastModified(), a.lastModified()));
                       if (sessionLogs.isEmpty()) {
                           sb.append("  (no session log files found)\\n");
@@ -797,8 +790,7 @@ jobs:
                       opendoja.host.device.DoJaVibrationSupport.initialize(getApplicationContext());""",
               """        OpenDoJaLog.configure(OpenDoJaLog.Level.OFF);
                   HomeActivity.logSession(this, "GAME_ACTIVITY_INIT_LOGGING_READY", null);
-                  try {
-                      opendoja.host.device.DoJaVibrationSupport.initialize(getApplicationContext());""",
+                  try {                      opendoja.host.device.DoJaVibrationSupport.initialize(getApplicationContext());""",
               "EntryActivity logging checkpoint"
           )
           replace_once(
@@ -898,7 +890,6 @@ jobs:
                   }
                   return Collections.unmodifiableList(copy);
               }
-
               public static <T> Set<T> copySet(Collection<? extends T> values) {
                   if (values == null) throw new NullPointerException("values");                  LinkedHashSet<T> copy = new LinkedHashSet<>();
                   for (T value : values) {
@@ -997,8 +988,7 @@ jobs:
                   long result = left * right;
                   if ((left == -1L && right == Long.MIN_VALUE)\n                          || (left != 0L && result / left != right)) {
                       throw new ArithmeticException("long overflow");
-                  }
-                  return result;              }
+                  }                  return result;              }
           }
           """, encoding="utf-8")
           math_replacements = {
@@ -1097,8 +1087,7 @@ jobs:
                           java.io.StringWriter trace = new java.io.StringWriter();
                           throwable.printStackTrace(new java.io.PrintWriter(trace));
                           String nl = System.getProperty("line.separator");                          String report = "PocketDoJa import/process crash report" + nl
-                                  + "time=" + new java.util.Date() + nl
-                                  + "thread=" + thread.getName() + nl
+                                  + "time=" + new java.util.Date() + nl                                  + "thread=" + thread.getName() + nl
                                   + "build=2026-11-22 api19 jam-crash-diagnostics" + nl + nl
                                   + trace.toString();
                           java.io.File[] destinations = {
@@ -1197,8 +1186,7 @@ jobs:
                               + trace.toString();                      java.io.File[] destinations = {
                               new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(
                                       android.os.Environment.DIRECTORY_DOWNLOADS), "pocketdoja-crash.txt"),
-                              new java.io.File(crashContext.getExternalFilesDir(null), "pocketdoja-crash.txt"),
-                              new java.io.File(crashContext.getFilesDir(), "pocketdoja-crash.txt")
+                              new java.io.File(crashContext.getExternalFilesDir(null), "pocketdoja-crash.txt"),                              new java.io.File(crashContext.getFilesDir(), "pocketdoja-crash.txt")
                       };
                       boolean saved = false;
                       for (java.io.File destination : destinations) {
@@ -1297,8 +1285,7 @@ jobs:
                   }
               }"""
           replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              """public class HomeActivity extends Activity {""",
+              "app/src/main/java/opendoja/android/HomeActivity.java",              """public class HomeActivity extends Activity {""",
               """public class HomeActivity extends Activity {
           """ + session_logger
           )
@@ -1398,7 +1385,6 @@ jobs:
 
           (root / "HybridFileSystemProvider.java").write_text("""// Copyright (c) 2022, the R8 project authors. BSD-style license.
           package java.adapter;
-
           import android.os.StrictMode;
           import android.os.StrictMode.ThreadPolicy;
           import android.os.Build.VERSION;
@@ -1497,8 +1483,7 @@ jobs:
             fi
           fi
           '''
-          if source.count(marker) != 1:
-              raise SystemExit("Could not uniquely locate APK DEX assembly line")
+          if source.count(marker) != 1:              raise SystemExit("Could not uniquely locate APK DEX assembly line")
           if "Re-add every non-class resource" not in source:
               source = source.replace(marker, addition, 1)
               path.write_text(source, encoding="utf-8")
@@ -1597,7 +1582,6 @@ jobs:
                   if not byte & 0x80:
                       return value, offset
                   shift += 7
-
           with zipfile.ZipFile(apk) as archive:
               dex_names = sorted(n for n in archive.namelist()
                                  if n == "classes.dex" or
