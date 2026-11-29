@@ -158,7 +158,7 @@ jobs:
 
           locator_path, entry_path = map(Path, sys.argv[1:])
           source = locator_path.read_text(encoding="utf-8")
-          marker = "    public static Path locate(Path jamPath) throws IOException {\\n"
+          marker = "    public static Path locate(Path jamPath) throws IOException {\n"
           overload = """    public static java.io.File locate(java.io.File jamFile) throws IOException {
                   if (jamFile == null) throw new IOException("JAM file is null");
                   java.io.File normalizedJam = jamFile.getCanonicalFile();
