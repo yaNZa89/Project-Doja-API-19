@@ -916,7 +916,7 @@ jobs:
                'HomeActivity.logSession(this, "GAME_STAGE_CONFIG_BUILD_BEGIN", null);\n            LaunchConfig config = JamLauncher.buildLaunchConfig(java.nio.file.Paths.get(jam.getAbsolutePath()), false,',
                "launch config begin"),
               ("IApplication application = DesktopLauncher.launch(config);",
-               'HomeActivity.logSession(this, "GAME_STAGE_CONFIG_READY applicationClass=" + config.applicationClass().getName(), null);\n            HomeActivity.logSession(this, "GAME_STAGE_RUNTIME_START_BEGIN", null);\n            IApplication application = DesktopLauncher.launch(config);\n            HomeActivity.logSession(this, "GAME_STAGE_RUNTIME_START_RETURNED", null);',
+               'HomeActivity.logSession(this, "GAME_STAGE_CONFIG_READY configType=" + config.getClass().getName(), null);\n            HomeActivity.logSession(this, "GAME_STAGE_RUNTIME_START_BEGIN", null);\n            IApplication application = DesktopLauncher.launch(config);\n            HomeActivity.logSession(this, "GAME_STAGE_RUNTIME_START_RETURNED", null);',
                "runtime launch")
           ]
           for old, new, label in replacements:
