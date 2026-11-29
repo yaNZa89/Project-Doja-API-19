@@ -31,11 +31,11 @@ jobs:
           python3 -m py_compile tools/mbac_v5_to_obj.py
           shopt -s nullglob
           models=(mhi-asset-report/extracted-assets/*.mbac)
-          if ((\${#models[@]} == 0)); then
+          if ((${"#models[@]} == 0)); then
             echo "No MBAC assets were extracted."
           fi
-          for model in "\${models[@]}"; do
-            output="\${model%.mbac}.obj"
+          for model in ${"models[@]"}; do
+            output=${"model%.mbac"}.obj
             if ! python3 tools/mbac_v5_to_obj.py "$model" "$output"; then
               echo "::warning::Could not decode $model with the current MBAC v5 subset."
             fi
