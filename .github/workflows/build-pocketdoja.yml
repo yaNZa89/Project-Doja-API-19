@@ -342,20 +342,14 @@ jobs:
             if [[ "$has_desugared_lib" -eq 0 ]]; then
               args+=(--desugared-lib "$config")
             fi
-            # The extraction in build-api19-manual.sh omits the wrapper/adapter
-            # classes required by the NIO default provider rewrite. Without these,
-            # D8 emits references to j$.adapter.HybridFileSystemProvider but no
-            # class definition, causing NoClassDefFoundError on Android 4.4.
-            adapter_root="$SOURCE_ROOT/build-manual/nio-adapters"
-            mkdir -p "$adapter_root"
-            # Locate the provider classes by name; their archive directory
-            # is not stable between published desugar_jdk_libs_nio versions.
+            # The NIO provider adapters must be explicitly passed to L8.
+            # Locate them by class name because archive paths vary by version.
             adapter_root="$SOURCE_ROOT/build-manual/nio-adapters"
             mkdir -p "$adapter_root"
             mapfile -t adapter_entries < <(
               unzip -Z1 "$nio_lib" |
                 grep -E 'HybridFileSystemProvider|HybridFileTypeDetector' |
-                grep -F '.class' |
+                grep '\.class' |
                 sort
             )
             if [[ "${#adapter_entries[@]}" -eq 0 ]]; then
@@ -367,14 +361,14 @@ jobs:
               unzip -oq "$nio_lib" "$entry" -d "$adapter_root"
             done
             mapfile -t adapter_classes < <(find "$adapter_root" -type f -name '*.class' | sort)
-            if ! printf '%s\\n' "${adapter_classes[@]}" | grep -q 'HybridFileSystemProvider.class'; then
+            if ! printf '%s\n' "${adapter_classes[@]}" | grep -q 'HybridFileSystemProvider.class'; then
               echo "::error::HybridFileSystemProvider class was not extracted from $nio_lib"
-              printf 'Extracted entries: %s\\n' "${adapter_entries[@]}"
+              printf 'Extracted entries: %s\n' "${adapter_entries[@]}"
               exit 1
             fi
             args+=("${adapter_classes[@]}")
             echo "::notice::Added ${#adapter_classes[@]} NIO adapter classes to L8:"
-            printf '::notice::  %s\\n' "${adapter_entries[@]}"
+            printf '::notice::  %s\n' "${adapter_entries[@]}"
             echo "::notice::L8 args: $(printf '%q ' "${args[@]}")"
           fi
 
