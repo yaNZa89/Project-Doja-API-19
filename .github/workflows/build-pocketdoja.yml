@@ -426,16 +426,35 @@ jobs:
             if [[ "$has_desugared_lib" -eq 0 ]]; then
               args+=(--desugared-lib "$config")
             fi
-            # The manual builder already extracts this NIO artifact into
-            # build-manual/desugar-classes before invoking L8. Do not pass the
-            # original JAR as well: that defines every desugar.sun.nio.fs class
-            # twice and makes L8 abort with "Type ... is defined multiple times".
-            extracted_nio="$SOURCE_ROOT/build-manual/desugar-classes/desugar/sun/nio/fs"
-            if [[ ! -d "$extracted_nio" ]]; then
-              echo "::error::Expected extracted NIO classes are missing: $extracted_nio"
+            # The manual builder extracts part of the NIO JAR into its
+            # desugar-classes directory. Remove only those exact extracted
+            # class entries before passing the complete JAR to L8. This avoids
+            # duplicate definitions while retaining NIO classes outside the
+            # fs package (including channel adapters required by API 19).
+            desugar_classes="$SOURCE_ROOT/build-manual/desugar-classes"
+            if [[ ! -d "$desugar_classes" ]]; then
+              echo "::error::Extracted desugar classes directory is missing: $desugar_classes"
               exit 1
             fi
-            echo "::notice::Using the already-extracted NIO implementation classes; original JAR omitted to prevent duplicate definitions."
+            removed_nio_classes=0
+            while IFS= read -r entry; do
+              case "$entry" in
+                *.class)
+                  extracted="$desugar_classes/$entry"
+                  if [[ -f "$extracted" ]]; then
+                    rm -f "$extracted"
+                    removed_nio_classes=$((removed_nio_classes + 1))
+                  fi
+                  ;;
+              esac
+            done < <(jar tf "$nio_lib")
+            if [[ "$removed_nio_classes" -eq 0 ]]; then
+              echo "::error::No extracted NIO classes matched the NIO JAR; refusing an unverified L8 input."
+              exit 1
+            fi
+            args+=("$nio_lib")
+            echo "::notice::Removed $removed_nio_classes duplicate extracted NIO classes and added the complete NIO JAR to L8."
+            jar tf "$nio_lib" | grep -E 'DesugarChannels|nio/channels' | head -30 || true
             # Compile the R8 NIO conversion adapters against the extracted
             # NIO implementation classes, then feed them to L8 so its library
             # rewrite rules emit j$.adapter.* provider definitions.
