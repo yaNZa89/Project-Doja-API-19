@@ -310,6 +310,55 @@ jobs:
           else:
               raise SystemExit(f"Expected one Files.newInputStream(variable) in sha256; found {len(calls)}")
           PY
+      - name: Replace API 19 JAR resource Files.copy channel bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT" <<'PY'
+          from pathlib import Path
+          import sys
+
+          root = Path(sys.argv[1])
+          candidates = list(root.glob("**/opendoja/host/JamLauncher.java"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected exactly one JamLauncher.java, found {len(candidates)}")
+          path = candidates[0]
+          source = path.read_text(encoding="utf-8")
+          old = "java.nio.file.Files.copy(in, target);"
+          new = "copyJarEntryToFile(in, target.toFile());"
+          count = source.count(old)
+          if count:
+              if count != 2:
+                  raise SystemExit(f"Expected two JAR resource Files.copy calls, found {count}")
+              source = source.replace(old, new)
+          elif source.count(new) == 2:
+              print("Both JAR resource copy calls already use java.io.")
+              raise SystemExit(0)
+          else:
+              raise SystemExit("Could not uniquely identify both JAR resource copy calls.")
+          helper = """    private static void copyJarEntryToFile(java.io.InputStream input, java.io.File target) throws IOException {
+              java.io.File parent = target.getParentFile();
+              if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+                  throw new IOException("Could not create parent directory: " + parent);
+              }
+              try (java.io.OutputStream output = new java.io.BufferedOutputStream(new java.io.FileOutputStream(target))) {
+                  byte[] buffer = new byte[8192];
+                  int count;
+                  while ((count = input.read(buffer)) != -1) {
+                      output.write(buffer, 0, count);
+                  }
+              }
+          }
+
+          """
+          anchor = "    private static void seedGameStorage(Path gameJarPath) {"
+          if source.count(anchor) != 1:
+              raise SystemExit("Could not uniquely locate seedGameStorage insertion point.")
+          if "copyJarEntryToFile(java.io.InputStream input" not in source:
+              source = source.replace(anchor, helper + anchor, 1)
+          path.write_text(source, encoding="utf-8")
+          print("Both seedGameStorage and seedNamespacePlaceholders now copy JAR entries with java.io streams.")
+          PY
       - name: Inspect API 19 game scanner NIO calls
         shell: bash
         run: |
