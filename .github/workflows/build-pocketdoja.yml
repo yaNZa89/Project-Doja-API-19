@@ -1098,7 +1098,7 @@ jobs:
           # path so Class.getResourceAsStream() can resolve bundled ROM data.
           RESOURCE_COUNT="$(find "$OUT_DIR/classes" -type f ! -name '*.class' | wc -l | tr -d ' ')"
           if [[ "$RESOURCE_COUNT" -gt 0 ]]; then
-            (cd "$OUT_DIR/classes" && find . -type f ! -name '*.class' -print | zip -q "$OUT_DIR/unsigned.apk" -@)
+            (cd "$OUT_DIR/classes" && find . -type f ! -name '*.class' -print | sed 's#^\\./##' | zip -q "$OUT_DIR/unsigned.apk" -@)
           fi
           if [[ -d "$ROOT/opendoja/src/main/resources" ]]; then
             EXPECTED_RESOURCE_COUNT="$(find "$ROOT/opendoja/src/main/resources" -type f | wc -l | tr -d ' ')"
