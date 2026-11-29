@@ -1,0 +1,96 @@
+name: Monster Hunter i native API 19 emulator smoke test
+
+on:
+  workflow_run:
+    workflows: ["Monster Hunter i native API 19 preview"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  smoke:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools emulator system-images;android-19;default;x86"
+      - uses: actions/download-artifact@v4
+        with:
+          name: monster-hunter-i-native-api19-preview
+          path: apk
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+      - name: Create and boot Android 4.4 emulator
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          export PATH="$SDK/platform-tools:$SDK/emulator:$PATH"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          AVDMANAGER="$(find "$SDK/cmdline-tools" -type f -name avdmanager | sort -V | tail -1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "system-images;android-19;default;x86"
+          echo "no" | "$AVDMANAGER" create avd -n mhi-api19 -k "system-images;android-19;default;x86" -d "Nexus One" --force
+          "$SDK/emulator/emulator" -avd mhi-api19 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 1536 -cores 2 -no-snapshot -wipe-data -accel off > emulator.log 2>&1 &
+          echo $! > emulator.pid
+          booted=0
+          for n in $(seq 1 180); do
+            if adb get-state >/dev/null 2>&1 && [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then booted=1; break; fi
+            sleep 5
+          done
+          if [ "$booted" != 1 ]; then
+            adb devices -l || true
+            tail -200 emulator.log || true
+            exit 1
+          fi
+          echo "API 19 emulator boot completed."
+      - name: Install, launch, and verify native model viewer
+        run: |
+          set -euo pipefail
+          APK="$(find apk -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          adb install -r "$APK"
+          BADGING="$(aapt dump badging "$APK")"
+          PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
+          ACTIVITY="$(printf '%s\n' "$BADGING" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)"
+          test "$PACKAGE" = "com.yanza.monsterhunter"
+          test -n "$ACTIVITY"
+          adb shell am start -W -n "$PACKAGE/$ACTIVITY"
+          sleep 12
+          adb shell dumpsys activity activities > activity.txt
+          adb logcat -d -v threadtime > logcat.txt
+          if grep -Eqi 'FATAL EXCEPTION|Fatal signal|Process: com\.yanza\.monsterhunter' logcat.txt; then
+            echo "::error::Native app produced a fatal crash marker."
+            exit 1
+          fi
+          if ! grep -Eqi 'mResumedActivity:.*com\.yanza\.monsterhunter|topResumedActivity=.*com\.yanza\.monsterhunter' activity.txt; then
+            echo "::error::Native app did not remain resumed after launch."
+            exit 1
+          fi
+          adb shell screencap -p /sdcard/mhi-preview.png
+          adb pull /sdcard/mhi-preview.png preview.png
+          echo "Native Android API 19 app installed and remained foreground."
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monster-hunter-i-native-api19-smoke-evidence
+          path: |
+            emulator.log
+            activity.txt
+            logcat.txt
+            preview.png
+          if-no-files-found: warn
+          retention-days: 14
