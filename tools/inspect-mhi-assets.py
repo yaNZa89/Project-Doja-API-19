@@ -13,6 +13,7 @@ def printable_runs(data: bytes, minimum: int = 4):
     return [m.group().decode("ascii", "replace") for m in re.finditer(rb"[ -~]{%d,}" % minimum, data)]
 
 def signature(data: bytes):
+    if data.startswith(b"MB\x05\x00"): return "Mascot Capsule MBAC v5"
     if data.startswith(b"PK\x03\x04"): return "ZIP/JAR"
     if data.startswith(b"\x89PNG\r\n\x1a\n"): return "PNG"
     if data.startswith(b"\xff\xd8\xff"): return "JPEG"
@@ -75,9 +76,10 @@ def inspect_blob(name: str, data: bytes):
     for token in (b"MTRA", b"Figure", b"figure", b"Skeleton", b"Animation", b"Model"):
         positions = [m.start() for m in re.finditer(re.escape(token), data)]
         if positions: hits[token.decode("ascii")] = positions[:100]
+    mbac_offsets = [m.start() for m in re.finditer(re.escape(b"MB\x05\x00"), data)]
     return {"name": name, "size": len(data), "signature": signature(data),
             "header_hex": data[:64].hex(" "), "ascii_strings": printable_runs(data)[:250],
-            "marker_offsets": hits}
+            "marker_offsets": hits, "mbac_v5_offsets": mbac_offsets[:100]}
 
 def read_sp_container(data: bytes):
     for match in re.finditer(re.escape(b"PK\x03\x04"), data):
@@ -184,6 +186,15 @@ def main():
                   "- Role: animation resource, not MBAC mesh geometry.",
                   "- Full keyframe decoding is not yet validated; the upstream community parser documents additional segment types that remain incomplete.",
                   ""]
+    lines += ["", "## MBAC v5 geometry candidates", ""]
+    mbac_blobs = [("JAR/" + x["name"], x) for x in jar_report]
+    mbac_blobs += [("SP/" + x["name"], x) for x in embedded_sp["entries"]]
+    candidates = [(label, x["mbac_v5_offsets"]) for label, x in mbac_blobs if x.get("mbac_v5_offsets")]
+    if candidates:
+        for label, offsets in candidates:
+            lines.append(f"- {label}: MBAC v5 signature at offsets {offsets[:20]}")
+    else:
+        lines.append("- No literal MBAC v5 signature found in the scanned JAR/SP entries.")
     lines += ["", "## Candidate model/animation markers", ""]
     all_blobs = [("SP", sp_report)] + [(x["name"], x) for x in jar_report]
     all_blobs += [("SP/" + x["name"], x) for x in embedded_sp["entries"]]
