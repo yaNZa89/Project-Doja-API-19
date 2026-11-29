@@ -6,6 +6,7 @@ on:
     paths:
       - "tools/inspect-mhi-assets.py"
       - "tools/mbac_v5_to_obj.py"
+      - "tools/inspect_mtra.py"
       - "test-assets/mhi_9.*"
       - ".github/workflows/mhi-asset-forensics.yml"
   workflow_dispatch:
@@ -41,6 +42,17 @@ jobs:
               echo "::warning::Could not decode $model with the current MBAC v5 subset."
             fi
           done
+      - name: Inventory MTRA actions and segment records
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/inspect_mtra.py
+          shopt -s nullglob
+          animations=(mhi-asset-report/extracted-assets/*.mtra)
+          if (("${#animations[@]}" > 0)); then
+            python3 tools/inspect_mtra.py "${animations[@]}" --output mhi-asset-report/mtra-analysis.json
+          else
+            echo "No MTRA resources extracted."
+          fi
       - name: Publish inspection report
         uses: actions/upload-artifact@v4
         with:
