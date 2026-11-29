@@ -640,6 +640,40 @@ jobs:
           print("Diagnostics now include per-process session logs, crash reports, and game-start checkpoints.")
           PY
 
+      - name: Isolate API 26 focus-highlight call for Dalvik API 19
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT/app/src/main/java/opendoja/android/FocusHighlight.java" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old = """        if (view != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      view.setDefaultFocusHighlightEnabled(false);
+                  }
+              }
+          }"""
+          new = """        if (view != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      Api26.disable(view);
+                  }
+              }
+
+              /** API 26-only View method, isolated from the API 19 verifier path. */
+              private static final class Api26 {
+                  static void disable(View view) {
+                      view.setDefaultFocusHighlightEnabled(false);
+                  }
+              }
+          }"""
+          if old in source:
+              source = source.replace(old, new, 1)
+              path.write_text(source, encoding="utf-8")
+          elif "private static final class Api26" not in source:
+              raise SystemExit("FocusHighlight source differs from expected; refusing unsafe API isolation patch")
+          print("API 26 focus-highlight call isolated in a nested class for API 19 Dalvik.")
+          PY
+
       - name: Build Android 4.4 API 19 debug APK
         shell: bash
         run: |
