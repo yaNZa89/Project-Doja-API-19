@@ -462,7 +462,7 @@ jobs:
             adapter_root="$SOURCE_ROOT/build-manual/nio-adapter-classes"
             mkdir -p "$adapter_root"
             "$POCKETDOJA_REAL_JAVA_HOME/bin/javac" -source 8 -target 8 \
-              -classpath "$ANDROID_HOME/platforms/android-34/android.jar:$SOURCE_ROOT/build-manual/desugar-classes" \
+              -classpath "$ANDROID_HOME/platforms/android-34/android.jar:$SOURCE_ROOT/build-manual/desugar-classes:$nio_lib" \
               -d "$adapter_root" \
               "$adapter_src/java/adapter/HybridFileSystemProvider.java" \
               "$adapter_src/java/adapter/HybridFileTypeDetector.java"
