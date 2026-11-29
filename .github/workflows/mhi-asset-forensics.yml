@@ -1,0 +1,33 @@
+name: Monster Hunter i asset forensics
+
+on:
+  push:
+    branches: [feature/mhi-asset-forensics]
+    paths:
+      - "tools/inspect-mhi-assets.py"
+      - "test-assets/mhi_9.*"
+      - ".github/workflows/mhi-asset-forensics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source assets
+        run: |
+          set -euo pipefail
+          test -s test-assets/mhi_9.jam
+          test -s test-assets/mhi_9.jar
+          test -s test-assets/mhi_9.sp
+      - name: Inventory archive and binary markers
+        run: python3 tools/inspect-mhi-assets.py
+      - name: Publish inspection report
+        uses: actions/upload-artifact@v4
+        with:
+          name: monster-hunter-i-asset-inventory
+          path: mhi-asset-report/
+          if-no-files-found: error
