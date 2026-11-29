@@ -396,7 +396,7 @@ jobs:
           if "GAME_ACTIVITY_CRASH_GUARD_READY" not in source:
               if source.count(old) != 1:
                   raise SystemExit("EntryActivity onCreate insertion point is not unique")
-              new = old + "\n        installCrashGuard(this);\n        HomeActivity.logSession(this, \"GAME_ACTIVITY_CRASH_GUARD_READY\", null);"
+              new = old + "\n        installCrashGuard();\n        HomeActivity.logSession(this, \"GAME_ACTIVITY_CRASH_GUARD_READY\", null);"
               source = source.replace(old, new, 1)
 
           vibration = "\n".join([
@@ -417,13 +417,13 @@ jobs:
 
           host_path = "\n".join([
               "        opendoja.host.OpenDoJaPaths.setHostDataRoot(java.nio.file.Paths.get(getFilesDir().getAbsolutePath()).resolve(\".opendoja\"));",
-              "        installCrashGuard(this);"
+              "        installCrashGuard();"
           ])
           if "GAME_ACTIVITY_HOST_PATHS_READY" not in source:
               if source.count(host_path) != 1:
                   raise SystemExit("Host-path initialization boundary not found uniquely")
               replacement = host_path.replace(
-                  "        installCrashGuard(this);",
+                  "        installCrashGuard();",
                   "        HomeActivity.logSession(this, \"GAME_ACTIVITY_HOST_PATHS_READY\", null);"
               )
               source = source.replace(host_path, replacement, 1)
