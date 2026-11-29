@@ -409,16 +409,11 @@ jobs:
                   }
                   DoJaRuntime.setGlobalShutdownCallback"""
           if "GAME_ACTIVITY_VIBRATION_INIT_DONE" not in source:
-              if source.count(vibration) != 1:
+              import re
+              pattern = re.compile(r'(        try \\{\\n            opendoja\\.host\\.device\\.DoJaVibrationSupport\\.initialize\\(getApplicationContext\\(\\)\\);\\n        \\} catch \\(Throwable ignored\\) \\{\\n        \\}\\n)(        DoJaRuntime\\.setGlobalShutdownCallback)')
+              source, count = pattern.subn(r'\\1        HomeActivity.logSession(this, "GAME_ACTIVITY_VIBRATION_INIT_DONE", null);\\n\\2', source, count=1)
+              if count != 1:
                   raise SystemExit("Vibration initialization boundary not found uniquely")
-              source = source.replace(
-                  vibration,
-                  """        } catch (Throwable ignored) {
-                  }
-                  HomeActivity.logSession(this, "GAME_ACTIVITY_VIBRATION_INIT_DONE", null);
-                  DoJaRuntime.setGlobalShutdownCallback""",
-                  1
-              )
 
           host_path = """        opendoja.host.OpenDoJaPaths.setHostDataRoot(java.nio.file.Paths.get(getFilesDir().getAbsolutePath()).resolve(".opendoja"));
                   installCrashGuard(this);"""
