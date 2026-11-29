@@ -97,8 +97,7 @@ jobs:
                           lastCodingFailure = exception;
                       } catch (RuntimeException ignored) {
                       }
-                  }                  if (lastCodingFailure != null) throw lastCodingFailure;
-                  throw new IllegalStateException("No JAM property charsets configured");
+                  }                  if (lastCodingFailure != null) throw lastCodingFailure;                  throw new IllegalStateException("No JAM property charsets configured");
               }
 
           '''
@@ -197,8 +196,7 @@ jobs:
                   if (!jamName.toLowerCase(java.util.Locale.ROOT).endsWith(".jam")) {
                       throw new IOException("Selected file is not a .jam: " + jamName);
                   }                  if (!normalizedJam.isFile()) {
-                      throw new IOException("JAM file does not exist: " + normalizedJam);
-                  }
+                      throw new IOException("JAM file does not exist: " + normalizedJam);                  }
                   java.io.File directory = normalizedJam.getParentFile();
                   if (directory == null) {
                       throw new IOException("JAM must be stored in a directory: " + normalizedJam);
@@ -297,8 +295,7 @@ jobs:
       - name: Inspect API 19 game scanner NIO calls
         shell: bash
         run: |
-          set -euo pipefail
-          TARGET="$SOURCE_ROOT/app/src/main/java/opendoja/android/HomeActivity.java"
+          set -euo pipefail          TARGET="$SOURCE_ROOT/app/src/main/java/opendoja/android/HomeActivity.java"
           echo "=== scanGames declaration and body ==="
           LINE="$(grep -n 'scanGames(' "$TARGET" | head -1 | cut -d: -f1)"
           if [ -z "$LINE" ]; then echo "::error::scanGames method not found"; exit 1; fi
@@ -398,7 +395,6 @@ jobs:
             find "$SDK" -maxdepth 4 -type f -name sdkmanager -print
             exit 1
           fi
-
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
@@ -497,8 +493,7 @@ jobs:
             fi
             filtered_nio_lib="$SOURCE_ROOT/.build-deps/desugar_jdk_libs_nio-2.1.4-l8-extra.jar"
             python3 - "$nio_lib" "$desugar_classes" "$filtered_nio_lib" <<'PYFILTER'
-          import sys, zipfile
-          source, extracted_root, destination = sys.argv[1:]
+          import sys, zipfile          source, extracted_root, destination = sys.argv[1:]
           kept_classes = 0
           skipped_duplicates = 0
           with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as zout:
@@ -597,8 +592,7 @@ jobs:
               "        } catch (Throwable ignored) {",
               "        }",
               "        DoJaRuntime.setGlobalShutdownCallback"
-          ])
-          if "GAME_ACTIVITY_VIBRATION_INIT_DONE" not in source:
+          ])          if "GAME_ACTIVITY_VIBRATION_INIT_DONE" not in source:
               if source.count(vibration) != 1:
                   raise SystemExit("Vibration initialization boundary not found uniquely")
               replacement = vibration.replace(
@@ -697,8 +691,7 @@ jobs:
                           sb.append("  (no session log files found)\\n");
                       } else {
                           for (int i = 0; i < Math.min(8, sessionLogs.size()); i++) {
-                              java.io.File file = sessionLogs.get(i);
-                              sb.append("\\n--- ").append(file.getAbsolutePath()).append(" ---\\n");
+                              java.io.File file = sessionLogs.get(i);                              sb.append("\\n--- ").append(file.getAbsolutePath()).append(" ---\\n");
                               sb.append(tail(file, 1200));
                           }
                       }
@@ -797,8 +790,7 @@ jobs:
               "EntryActivity logging checkpoint"
           )
           replace_once(
-              entry,
-              """        setContentView(root);""",
+              entry,              """        setContentView(root);""",
               """        setContentView(root);
                   HomeActivity.logSession(this, "GAME_ACTIVITY_UI_READY", null);""",
               "EntryActivity UI checkpoint"
@@ -897,8 +889,7 @@ jobs:
               }
 
               public static <T> Set<T> copySet(Collection<? extends T> values) {
-                  if (values == null) throw new NullPointerException("values");
-                  LinkedHashSet<T> copy = new LinkedHashSet<>();
+                  if (values == null) throw new NullPointerException("values");                  LinkedHashSet<T> copy = new LinkedHashSet<>();
                   for (T value : values) {
                       if (value == null) throw new NullPointerException("Set element");
                       copy.add(value);
@@ -997,8 +988,7 @@ jobs:
                   if ((left == -1L && right == Long.MIN_VALUE)\n                          || (left != 0L && result / left != right)) {
                       throw new ArithmeticException("long overflow");
                   }
-                  return result;
-              }
+                  return result;              }
           }
           """, encoding="utf-8")
           math_replacements = {
@@ -1097,8 +1087,7 @@ jobs:
                       try {
                           java.io.StringWriter trace = new java.io.StringWriter();
                           throwable.printStackTrace(new java.io.PrintWriter(trace));
-                          String nl = System.getProperty("line.separator");
-                          String report = "PocketDoJa import/process crash report" + nl
+                          String nl = System.getProperty("line.separator");                          String report = "PocketDoJa import/process crash report" + nl
                                   + "time=" + new java.util.Date() + nl
                                   + "thread=" + thread.getName() + nl
                                   + "build=2026-11-22 api19 jam-crash-diagnostics" + nl + nl
@@ -1197,8 +1186,7 @@ jobs:
                               + "time=" + new java.util.Date() + "\\n"
                               + "thread=" + thread.getName() + "\\n"
                               + "build=2026-11-22 api19 jam-crash-diagnostics\\n\\n"
-                              + trace.toString();
-                      java.io.File[] destinations = {
+                              + trace.toString();                      java.io.File[] destinations = {
                               new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(
                                       android.os.Environment.DIRECTORY_DOWNLOADS), "pocketdoja-crash.txt"),
                               new java.io.File(crashContext.getExternalFilesDir(null), "pocketdoja-crash.txt"),
@@ -1297,8 +1285,7 @@ jobs:
                       }
                       if (!saved) {
                           android.util.Log.e("OpenDoJa", "No writable PocketDoJa diagnostics location", lastFailure);
-                      }
-                      if (error == null) android.util.Log.i("OpenDoJa", message);
+                      }                      if (error == null) android.util.Log.i("OpenDoJa", message);
                       else android.util.Log.e("OpenDoJa", message, error);
                   }
               }"""
@@ -1397,8 +1384,7 @@ jobs:
           PY
           # Write the upstream NIO adapter sources separately; the L8 wrapper
           # compiles them with the extracted NIO classes immediately before L8.
-          python3 - "$SOURCE_ROOT/.build-deps/nio-adapter-src/java/adapter" <<'PY'
-          from pathlib import Path
+          python3 - "$SOURCE_ROOT/.build-deps/nio-adapter-src/java/adapter" <<'PY'          from pathlib import Path
           import sys
 
           root = Path(sys.argv[1])
@@ -1497,8 +1483,7 @@ jobs:
           # path so Class.getResourceAsStream() can resolve bundled ROM data.
           RESOURCE_COUNT="$(find "$OUT_DIR/classes" -type f ! -name '*.class' | wc -l | tr -d ' ')"
           if [[ "$RESOURCE_COUNT" -gt 0 ]]; then
-            (cd "$OUT_DIR/classes" && find . -type f ! -name '*.class' -print | sed 's#^\\./##' | zip -q "$OUT_DIR/unsigned.apk" -@)
-          fi
+            (cd "$OUT_DIR/classes" && find . -type f ! -name '*.class' -print | sed 's#^\\./##' | zip -q "$OUT_DIR/unsigned.apk" -@)          fi
           if [[ -d "$ROOT/opendoja/src/main/resources" ]]; then
             EXPECTED_RESOURCE_COUNT="$(find "$ROOT/opendoja/src/main/resources" -type f | wc -l | tr -d ' ')"
             if [[ "$RESOURCE_COUNT" -lt "$EXPECTED_RESOURCE_COUNT" ]]; then
@@ -1597,8 +1582,7 @@ jobs:
               "Lj$/adapter/HybridFileTypeDetector;",
               "Lj$/nio/file/FileSystems;",
               "Lj$/nio/file/Paths;",
-          }
-          found = set()
+          }          found = set()
 
           def uleb(data, offset):
               value = shift = 0
@@ -1660,7 +1644,7 @@ jobs:
             source/**/app/src/main/java/opendoja/android/CustomFilePicker.java
             source/**/app/src/main/java/opendoja/android/DisplayActivity.java
             source/**/opendoja/src/main/java/opendoja/host/JamLauncher.java
-            source/**/opendoja/src/main/java/opendoja/host/JamGameIdentity.java
+            source/**/opendoja/src/main/java/opendoja/host/compat/GameIdentity.java
             source/**/opendoja/src/main/java/opendoja/host/JamMetadataResolver.java
             source/**/opendoja/src/main/java/opendoja/host/JamGameJarLocator.java
             source/**/opendoja/src/main/java/opendoja/host/JamGameClassLoaderFactory.java
