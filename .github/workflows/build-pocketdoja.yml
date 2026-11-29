@@ -345,7 +345,7 @@ jobs:
             # Compile the R8 NIO conversion adapters against the extracted
             # NIO implementation classes, then feed them to L8 so its library
             # rewrite rules emit j$.adapter.* provider definitions.
-            adapter_src="$SOURCE_ROOT/build-manual/nio-adapter-src"
+            adapter_src="$SOURCE_ROOT/.build-deps/nio-adapter-src"
             adapter_root="$SOURCE_ROOT/build-manual/nio-adapter-classes"
             mkdir -p "$adapter_root"
             "$POCKETDOJA_REAL_JAVA_HOME/bin/javac" -source 8 -target 8 \
@@ -1001,7 +1001,7 @@ jobs:
 
           # Write the upstream NIO adapter sources separately; the L8 wrapper
           # compiles them with the extracted NIO classes immediately before L8.
-          python3 - "$SOURCE_ROOT/build-manual/nio-adapter-src/java/adapter" <<'PY'
+          python3 - "$SOURCE_ROOT/.build-deps/nio-adapter-src/java/adapter" <<'PY'
           from pathlib import Path
           import sys
 
