@@ -846,6 +846,26 @@ jobs:
                   raise SystemExit(f"Could not locate API 24 multiplyExact call in {relative}")
           print("Replaced both Math.multiplyExact calls with API 19-safe overflow checks.")
 
+          bridge_source = root / "opendoja/src/main/java/opendoja/host/JamNamedModuleResourceBridge.java"
+          bridge_text = bridge_source.read_text(encoding="utf-8")
+          modern_encode = 'URLEncoder.encode(parts[i], StandardCharsets.UTF_8)'
+          legacy_encode = 'URLEncoder.encode(parts[i], "UTF-8")'
+          if modern_encode in bridge_text:
+              if bridge_text.count(modern_encode) != 1:
+                  raise SystemExit("Unexpected number of Charset-based URLEncoder calls")
+              bridge_text = bridge_text.replace(
+                  'encoded.append(' + modern_encode + '.replace("+", "%20"));',
+                  'try {\n                    encoded.append(' + legacy_encode + '.replace("+", "%20"));\n'
+                  + '                } catch (java.io.UnsupportedEncodingException impossible) {\n'
+                  + '                    throw new AssertionError(impossible);\n                }',
+                  1
+              )
+              bridge_source.write_text(bridge_text, encoding="utf-8")
+          elif legacy_encode not in bridge_text:
+              raise SystemExit("Could not locate URLEncoder Charset overload for API19 replacement")
+          print("Replaced URLEncoder Charset overload with API 19 String-charset overload.")
+
+
 
           print(f"API 19 collection compatibility patch applied: {changed} call sites; helper={helper}")
           PY
