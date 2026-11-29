@@ -806,6 +806,51 @@ jobs:
               raise SystemExit("Unexpected formatting for API 9 InputStream.transferTo call")
           print("Replaced InputStream.transferTo with API 19-compatible buffered copy.")
 
+          math_helper = root / "opendoja/src/main/java/opendoja/compat/lang/MathCompat.java"
+          math_helper.parent.mkdir(parents=True, exist_ok=True)
+          math_helper.write_text("""package opendoja.compat.lang;
+
+          /** Overflow-checking multiplication implemented for Android API 19. */
+          public final class MathCompat {
+              private MathCompat() {}
+
+              public static int multiplyExact(int left, int right) {
+                  long result = (long) left * (long) right;
+                  if (result < Integer.MIN_VALUE || result > Integer.MAX_VALUE) {
+                      throw new ArithmeticException("integer overflow");
+                  }
+                  return (int) result;
+              }
+
+              public static long multiplyExact(long left, long right) {
+                  long result = left * right;
+                  if (left != 0L && result / left != right) {
+                      throw new ArithmeticException("long overflow");
+                  }
+                  return result;
+              }
+          }
+          """, encoding="utf-8")
+          math_replacements = {
+              "java.lang.Math.multiplyExact(value, (long) multiplier)": "opendoja.compat.lang.MathCompat.multiplyExact(value, (long) multiplier)",
+              "Math.multiplyExact(width, height)": "opendoja.compat.lang.MathCompat.multiplyExact(width, height)",
+          }
+          for relative, old in (
+              ("opendoja/src/main/java/com/nttdocomo/device/IrRemoteControl.java", "java.lang.Math.multiplyExact(value, (long) multiplier)"),
+              ("opendoja/src/main/java/com/nttdocomo/ui/Graphics.java", "Math.multiplyExact(width, height)"),
+          ):
+              path = root / relative
+              source = path.read_text(encoding="utf-8")
+              replacement = math_replacements[old]
+              if old in source:
+                  if source.count(old) != 1:
+                      raise SystemExit(f"Unexpected multiplyExact call count in {relative}")
+                  path.write_text(source.replace(old, replacement, 1), encoding="utf-8")
+              elif replacement not in source:
+                  raise SystemExit(f"Could not locate API 24 multiplyExact call in {relative}")
+          print("Replaced both Math.multiplyExact calls with API 19-safe overflow checks.")
+
+
           print(f"API 19 collection compatibility patch applied: {changed} call sites; helper={helper}")
           PY
 
