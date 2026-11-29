@@ -674,6 +674,125 @@ jobs:
           print("API 26 focus-highlight call isolated in a nested class for API 19 Dalvik.")
           PY
 
+      - name: Replace Java 9 collection factories for Android 4.4
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT" <<'PY'
+          from pathlib import Path
+          import re, sys
+
+          root = Path(sys.argv[1])
+          helper = root / "opendoja/src/main/java/opendoja/host/compat/Api19Collections.java"
+          helper.parent.mkdir(parents=True, exist_ok=True)
+          helper.write_text("""package opendoja.host.compat;
+
+          import java.util.ArrayList;
+          import java.util.Arrays;
+          import java.util.Collection;
+          import java.util.Collections;
+          import java.util.LinkedHashMap;
+          import java.util.LinkedHashSet;
+          import java.util.List;
+          import java.util.Map;
+          import java.util.Set;
+
+          /** Java 9 collection factories implemented with Android API 19 classes. */
+          public final class Api19Collections {
+              private Api19Collections() {}
+
+              @SafeVarargs
+              public static <T> List<T> listOf(T... values) {
+                  ArrayList<T> copy = new ArrayList<>();
+                  if (values != null) {
+                      for (T value : values) {
+                          if (value == null) throw new NullPointerException("List element");
+                          copy.add(value);
+                      }
+                  }
+                  return Collections.unmodifiableList(copy);
+              }
+
+              public static <T> List<T> copyList(Collection<? extends T> values) {
+                  ArrayList<T> copy = new ArrayList<>();
+                  if (values != null) {
+                      for (T value : values) {
+                          if (value == null) throw new NullPointerException("List element");
+                          copy.add(value);
+                      }
+                  }
+                  return Collections.unmodifiableList(copy);
+              }
+
+              public static <T> Set<T> copySet(Collection<? extends T> values) {
+                  LinkedHashSet<T> copy = new LinkedHashSet<>();
+                  if (values != null) {
+                      for (T value : values) {
+                          if (value == null) throw new NullPointerException("Set element");
+                          if (!copy.add(value)) throw new IllegalArgumentException("Duplicate set element");
+                      }
+                  }
+                  return Collections.unmodifiableSet(copy);
+              }
+
+              public static <K, V> Map<K, V> copyMap(Map<? extends K, ? extends V> values) {
+                  LinkedHashMap<K, V> copy = new LinkedHashMap<>();
+                  if (values != null) {
+                      for (Map.Entry<? extends K, ? extends V> entry : values.entrySet()) {
+                          if (entry.getKey() == null || entry.getValue() == null) {
+                              throw new NullPointerException("Map key/value");
+                          }
+                          copy.put(entry.getKey(), entry.getValue());
+                      }
+                  }
+                  return Collections.unmodifiableMap(copy);
+              }
+
+              @SuppressWarnings("unchecked")
+              public static <K, V> Map<K, V> mapOf(Object... entries) {
+                  if ((entries.length & 1) != 0) throw new IllegalArgumentException("Expected key/value pairs");
+                  LinkedHashMap<K, V> copy = new LinkedHashMap<>();
+                  for (int i = 0; i < entries.length; i += 2) {
+                      K key = (K) entries[i];
+                      V value = (V) entries[i + 1];
+                      if (key == null || value == null) throw new NullPointerException("Map key/value");
+                      if (copy.containsKey(key)) throw new IllegalArgumentException("Duplicate map key");
+                      copy.put(key, value);
+                  }
+                  return Collections.unmodifiableMap(copy);
+              }
+          }
+          """, encoding="utf-8")
+
+          replacements = {
+              r"\\b(?:java\\.util\\.)?List\\.of\\(": "opendoja.host.compat.Api19Collections.listOf(",
+              r"\\b(?:java\\.util\\.)?List\\.copyOf\\(": "opendoja.host.compat.Api19Collections.copyList(",
+              r"\\b(?:java\\.util\\.)?Set\\.copyOf\\(": "opendoja.host.compat.Api19Collections.copySet(",
+              r"\\b(?:java\\.util\\.)?Map\\.of\\(": "opendoja.host.compat.Api19Collections.mapOf(",
+              r"\\b(?:java\\.util\\.)?Map\\.copyOf\\(": "opendoja.host.compat.Api19Collections.copyMap(",
+          }
+          changed = 0
+          for base in (root / "opendoja/src/main/java", root / "app/src/main/java"):
+              for path in base.rglob("*.java"):
+                  source = path.read_text(encoding="utf-8")
+                  updated = source
+                  for pattern, replacement in replacements.items():
+                      updated, count = re.subn(pattern, replacement, updated)
+                      changed += count
+                  if updated != source:
+                      path.write_text(updated, encoding="utf-8")
+
+          remaining = []
+          for base in (root / "opendoja/src/main/java", root / "app/src/main/java"):
+              for path in base.rglob("*.java"):
+                  source = path.read_text(encoding="utf-8")
+                  if re.search(r"\\b(?:List\\.(?:of|copyOf)|Map\\.(?:of|copyOf)|Set\\.copyOf)\\(", source):
+                      remaining.append(str(path))
+          if remaining:
+              raise SystemExit("Java 9 collection factory calls remain: " + ", ".join(remaining))
+          print(f"API 19 collection compatibility patch applied: {changed} call sites; helper={helper}")
+          PY
+
       - name: Build Android 4.4 API 19 debug APK
         shell: bash
         run: |
