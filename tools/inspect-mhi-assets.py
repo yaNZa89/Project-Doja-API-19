@@ -102,39 +102,49 @@ def read_sp_container(data: bytes):
     return {"valid": False, "zip_offset": None, "entry_count": 0, "entries": []}
 
 def scan_embedded_archives(source_name: str, data: bytes):
-    """Find valid ZIP payloads nested inside opaque JAR resource files."""
+    """Extract standalone ZIP local-file payloads embedded in opaque JAR resources."""
+    import struct, zlib
     found = []
-    seen_offsets = set()
+    extracted_dir = OUT / "extracted-assets"
     for match in re.finditer(re.escape(b"PK\x03\x04"), data):
         offset = match.start()
-        if offset in seen_offsets:
+        if offset + 30 > len(data):
             continue
-        seen_offsets.add(offset)
         try:
-            with zipfile.ZipFile(io.BytesIO(data[offset:])) as nested:
-                bad = nested.testzip()
-                if bad:
-                    continue
-                entries = []
-                for info in nested.infolist():
-                    payload = nested.read(info.filename)
-                    item = inspect_blob(info.filename, payload)
-                    item["source_resource"] = source_name
-                    item["zip_offset"] = offset
-                    if info.filename.lower().endswith(".mbac"):
-                        output_name = Path(source_name).stem + "__" + Path(info.filename).name
-                        (OUT / output_name).write_bytes(payload)
-                        item["exported_file"] = output_name
-                    entries.append(item)
-                if entries:
-                    found.append({
-                        "source_resource": source_name,
-                        "zip_offset": offset,
-                        "entry_count": len(entries),
-                        "entries": entries
-                    })
-        except (zipfile.BadZipFile, OSError, EOFError):
+            sig, needed, flags, method, mtime, mdate, crc, compressed, size, name_len, extra_len = struct.unpack_from(
+                "<IHHHHHIIIHH", data, offset)
+        except struct.error:
             continue
+        if sig != 0x04034B50 or flags & 0x08 or method not in (0, 8):
+            continue
+        name_start = offset + 30
+        data_start = name_start + name_len + extra_len
+        data_end = data_start + compressed
+        if data_end > len(data):
+            continue
+        name = data[name_start:name_start + name_len].decode("utf-8", "replace")
+        packed = data[data_start:data_end]
+        try:
+            payload = packed if method == 0 else zlib.decompress(packed, -15)
+        except zlib.error:
+            continue
+        if len(payload) != size or (zlib.crc32(payload) & 0xffffffff) != crc:
+            continue
+        item = inspect_blob(name, payload)
+        item["source_resource"] = source_name
+        item["zip_offset"] = offset
+        item["compressed_size"] = compressed
+        if name.lower().endswith((".mbac", ".bmp", ".mtra")):
+            extracted_dir.mkdir(exist_ok=True)
+            output_name = f"{Path(source_name).stem}__{offset:05d}__{Path(name).name}"
+            (extracted_dir / output_name).write_bytes(payload)
+            item["exported_file"] = output_name
+        found.append({
+            "source_resource": source_name,
+            "zip_offset": offset,
+            "entry_count": 1,
+            "entries": [item]
+        })
     return found
 
 def parse_mtra_header(data: bytes):
