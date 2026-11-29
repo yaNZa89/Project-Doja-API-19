@@ -32,6 +32,8 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: "platforms;android-35 build-tools;35.0.0 platform-tools emulator system-images;android-19;default;x86"
+      - name: Install texture conversion dependency
+        run: python -m pip install --disable-pip-version-check pillow
       - name: Extract player mesh from original DoJa package
         run: |
           set -euo pipefail
@@ -41,7 +43,9 @@ jobs:
             mhi-asset-report/extracted-assets/player.obj
           mkdir -p native-android/app/src/main/assets
           cp mhi-asset-report/extracted-assets/player.obj native-android/app/src/main/assets/player.obj
+          python -c "from PIL import Image; Image.open('mhi-asset-report/extracted-assets/syokibugu__14339__gard_00.bmp').convert('RGBA').save('native-android/app/src/main/assets/gard_00.png', optimize=True)"
           test -s native-android/app/src/main/assets/player.obj
+          test -s native-android/app/src/main/assets/gard_00.png
       - name: Build API 19 APK
         working-directory: native-android
         run: gradle --no-daemon assembleDebug
