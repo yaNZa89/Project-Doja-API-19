@@ -158,11 +158,9 @@ def main():
         {"file": x["file"], "status": x["status"],
          "actions": x.get("num_actions"), "segments": x.get("num_segments"),
          "segment_types": x.get("segment_type_counts"),
-         "unknown": x.get("diagnostic")}
+         "unknown": x.get("diagnostic"), "error": x.get("error")}
         for x in results
     ], indent=2))
-    if any(x["status"] == "error" for x in results):
-        raise SystemExit(1)
 
 
 if __name__ == "__main__":
