@@ -426,10 +426,16 @@ jobs:
             if [[ "$has_desugared_lib" -eq 0 ]]; then
               args+=(--desugared-lib "$config")
             fi
-            # The NIO artifact is a separate program input. Merely downloading it
-            # and passing the configuration does not emit j$.nio.channels helpers.
-            args+=("$nio_lib")
-            echo "::notice::Added NIO implementation JAR to L8 program inputs: $nio_lib"
+            # The manual builder already extracts this NIO artifact into
+            # build-manual/desugar-classes before invoking L8. Do not pass the
+            # original JAR as well: that defines every desugar.sun.nio.fs class
+            # twice and makes L8 abort with "Type ... is defined multiple times".
+            extracted_nio="$SOURCE_ROOT/build-manual/desugar-classes/desugar/sun/nio/fs"
+            if [[ ! -d "$extracted_nio" ]]; then
+              echo "::error::Expected extracted NIO classes are missing: $extracted_nio"
+              exit 1
+            fi
+            echo "::notice::Using the already-extracted NIO implementation classes; original JAR omitted to prevent duplicate definitions."
             # Compile the R8 NIO conversion adapters against the extracted
             # NIO implementation classes, then feed them to L8 so its library
             # rewrite rules emit j$.adapter.* provider definitions.
