@@ -790,6 +790,22 @@ jobs:
                       remaining.append(str(path))
           if remaining:
               raise SystemExit("Java 9 collection factory calls remain: " + ", ".join(remaining))
+          gzip_source = root / "opendoja/src/main/java/com/nttdocomo/opt/ui/j3d2/C3DData.java"
+          gzip_text = gzip_source.read_text(encoding="utf-8")
+          transfer_call = "                gzip.transferTo(out);"
+          manual_copy = """                byte[] buffer = new byte[8192];
+                          int count;
+                          while ((count = gzip.read(buffer)) != -1) {
+                              out.write(buffer, 0, count);
+                          }"""
+          if transfer_call in gzip_text:
+              if gzip_text.count(transfer_call) != 1:
+                  raise SystemExit("Unexpected number of InputStream.transferTo calls in C3DData")
+              gzip_source.write_text(gzip_text.replace(transfer_call, manual_copy, 1), encoding="utf-8")
+          elif "gzip.transferTo(out)" in gzip_text:
+              raise SystemExit("Unexpected formatting for API 9 InputStream.transferTo call")
+          print("Replaced InputStream.transferTo with API 19-compatible buffered copy.")
+
           print(f"API 19 collection compatibility patch applied: {changed} call sites; helper={helper}")
           PY
 
