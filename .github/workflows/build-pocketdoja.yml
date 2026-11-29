@@ -451,8 +451,11 @@ jobs:
                   zout.writestr(item, zin.read(name))
                   if name.endswith(".class"):
                       kept_classes += 1
-          if skipped_duplicates == 0 or kept_classes == 0:
-              raise SystemExit(f"Unsafe filtered NIO JAR: skipped={skipped_duplicates}, kept={kept_classes}")
+          if skipped_duplicates == 0:
+              raise SystemExit(f"Unsafe filtered NIO JAR: no extracted duplicate classes were found (kept={kept_classes})")
+          # A zero class count is valid: this ZIP already has every NIO class
+          # represented by the individual L8 inputs. The companion JAR then
+          # carries only non-class metadata/resources and cannot duplicate types.
           print(f"Filtered NIO JAR: skipped {skipped_duplicates} existing classes; retained {kept_classes} additional classes.")
           PYFILTER
             args+=("$filtered_nio_lib")
