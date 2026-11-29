@@ -890,6 +890,44 @@ jobs:
           print("Applied always-on PocketDoJa session logging and crash diagnostics.")
           PY
 
+          # Add always-on launch-stage markers to the session TXT, independent
+          # of optional OpenDoJaLog settings. The last marker survives abrupt
+          # failures and identifies the exact stage reached on Android 4.4.
+          python3 - "$SOURCE_ROOT/app/src/main/java/opendoja/android/EntryActivity.java" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+
+          replacements = [
+              ("File jam = resolveJamFile();",
+               'File jam = resolveJamFile();\n            HomeActivity.logSession(this, "GAME_STAGE_JAM_RESOLVED path=" + jam.getAbsolutePath(), null);',
+               "resolved JAM"),
+              ("File jar = opendoja.host.JamGameJarLocator.locate(java.nio.file.Paths.get(jam.getAbsolutePath())).toFile();",
+               'File jar = opendoja.host.JamGameJarLocator.locate(java.nio.file.Paths.get(jam.getAbsolutePath())).toFile();\n            HomeActivity.logSession(this, "GAME_STAGE_JAR_RESOLVED path=" + jar.getAbsolutePath() + " exists=" + jar.isFile() + " bytes=" + (jar.isFile() ? jar.length() : -1), null);',
+               "resolved JAR"),
+              ("File dex = JamDexHost.ensureDex(jar);",
+               'HomeActivity.logSession(this, "GAME_STAGE_DEX_CONVERSION_BEGIN jar=" + jar.getName(), null);\n            File dex = JamDexHost.ensureDex(jar);\n            HomeActivity.logSession(this, "GAME_STAGE_DEX_READY path=" + dex.getAbsolutePath() + " exists=" + dex.isFile() + " bytes=" + (dex.isFile() ? dex.length() : -1), null);',
+               "DEX conversion"),
+              ("return JamDexHost.createLoader(siblingDex, parent, appContext);",
+               'HomeActivity.logSession(EntryActivity.this, "GAME_STAGE_CLASSLOADER_CREATE_BEGIN dex=" + siblingDex.getAbsolutePath(), null);\n                ClassLoader loader = JamDexHost.createLoader(siblingDex, parent, appContext);\n                HomeActivity.logSession(EntryActivity.this, "GAME_STAGE_CLASSLOADER_READY type=" + loader.getClass().getName(), null);\n                return loader;',
+               "classloader creation"),
+              ("LaunchConfig config = JamLauncher.buildLaunchConfig(java.nio.file.Paths.get(jam.getAbsolutePath()), false,",
+               'HomeActivity.logSession(this, "GAME_STAGE_CONFIG_BUILD_BEGIN", null);\n            LaunchConfig config = JamLauncher.buildLaunchConfig(java.nio.file.Paths.get(jam.getAbsolutePath()), false,',
+               "launch config begin"),
+              ("IApplication application = DesktopLauncher.launch(config);",
+               'HomeActivity.logSession(this, "GAME_STAGE_CONFIG_READY applicationClass=" + config.applicationClass().getName(), null);\n            HomeActivity.logSession(this, "GAME_STAGE_RUNTIME_START_BEGIN", null);\n            IApplication application = DesktopLauncher.launch(config);\n            HomeActivity.logSession(this, "GAME_STAGE_RUNTIME_START_RETURNED", null);',
+               "runtime launch")
+          ]
+          for old, new, label in replacements:
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected exactly one insertion point, found {count}")
+              source = source.replace(old, new, 1)
+          path.write_text(source, encoding="utf-8")
+          print("Added six launch-stage diagnostic checkpoints to EntryActivity.")
+          PY
+
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
           "$SOURCE_ROOT/tools/build-api19-manual.sh"
           APK="$SOURCE_ROOT/build-manual/PocketDoJa-legacy-v1.3.0a-api19-debug.apk"
