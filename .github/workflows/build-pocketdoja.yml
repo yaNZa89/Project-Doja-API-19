@@ -342,10 +342,25 @@ jobs:
             if [[ "$has_desugared_lib" -eq 0 ]]; then
               args+=(--desugared-lib "$config")
             fi
-            # Hybrid provider adapters are supplied as app source classes and
-            # rewritten by the NIO desugared-library configuration.
-            echo "::notice::L8 will use the NIO provider adapters compiled from app sources."
-            grep -n -A 4 -B 2 'HybridFileSystemProvider' "$config" || true
+            # Compile the R8 NIO conversion adapters against the extracted
+            # NIO implementation classes, then feed them to L8 so its library
+            # rewrite rules emit j$.adapter.* provider definitions.
+            adapter_src="$SOURCE_ROOT/build-manual/nio-adapter-src"
+            adapter_root="$SOURCE_ROOT/build-manual/nio-adapter-classes"
+            mkdir -p "$adapter_root"
+            "$POCKETDOJA_REAL_JAVA_HOME/bin/javac" -source 8 -target 8 \
+              -classpath "$ANDROID_HOME/platforms/android-34/android.jar:$SOURCE_ROOT/build-manual/desugar-classes" \
+              -d "$adapter_root" \
+              "$adapter_src/java/adapter/HybridFileSystemProvider.java" \
+              "$adapter_src/java/adapter/HybridFileTypeDetector.java"
+            mapfile -t adapter_classes < <(find "$adapter_root" -type f -name '*.class' | sort)
+            if [[ "${#adapter_classes[@]}" -lt 2 ]]; then
+              echo "::error::NIO adapter compilation did not produce both provider classes."
+              find "$adapter_root" -type f -print || true
+              exit 1
+            fi
+            args+=("${adapter_classes[@]}")
+            echo "::notice::Compiled and added ${#adapter_classes[@]} NIO adapter classes to L8."
             echo "::notice::L8 args: $(printf '%q ' "${args[@]}")"
           fi
 
@@ -984,26 +999,25 @@ jobs:
           print("Added six launch-stage diagnostic checkpoints to EntryActivity.")
           PY
 
-          # Supply the two adapter conversion classes used by the official
-          # desugar_jdk_libs_nio configuration. They are not shipped inside
-          # the published NIO implementation JAR, so compile them with app code.
-          python3 - "$SOURCE_ROOT/app/src/main/java/java/adapter" <<'PY'
+          # Write the upstream NIO adapter sources separately; the L8 wrapper
+          # compiles them with the extracted NIO classes immediately before L8.
+          python3 - "$SOURCE_ROOT/build-manual/nio-adapter-src/java/adapter" <<'PY'
           from pathlib import Path
           import sys
 
           root = Path(sys.argv[1])
           root.mkdir(parents=True, exist_ok=True)
 
-          (root / "HybridFileSystemProvider.java").write_text("""// Copyright (c) 2022, the R8 project authors.
-          // BSD-style license; see https://r8.googlesource.com/r8/+/99487f622a4ef1afdda229eee0244f27010af19a/src/library_desugar/java/java/adapter/HybridFileSystemProvider.java
+          (root / "HybridFileSystemProvider.java").write_text("""// Copyright (c) 2022, the R8 project authors. BSD-style license.
           package java.adapter;
 
           import android.os.StrictMode;
           import android.os.StrictMode.ThreadPolicy;
+          import android.os.Build.VERSION;
           import desugar.sun.nio.fs.DesugarDefaultFileSystemProvider;
-          import j$.nio.file.FileSystems;
           import java.net.URI;
           import java.nio.file.FileSystem;
+          import java.nio.file.FileSystems;
           import java.nio.file.spi.FileSystemProvider;
 
           public final class HybridFileSystemProvider {
@@ -1012,12 +1026,8 @@ jobs:
                       INSTANCE.getFileSystem(URI.create("file:///"));
 
               private static FileSystemProvider getFileSystemProvider() {
-                  try {
-                      Class.forName("java.nio.file.FileSystems");
-                      j$.nio.file.FileSystem fileSystem = FileSystems.getDefault();
-                      j$.nio.file.spi.FileSystemProvider provider = fileSystem.provider();
-                      return j$.nio.file.spi.FileSystemProvider.inverted_wrap_convert(provider);
-                  } catch (ClassNotFoundException ignored) {
+                  if (VERSION.SDK_INT >= 26) {
+                      return FileSystems.getDefault().provider();
                   }
                   try {
                       Class.forName("android.os.Build");
@@ -1044,12 +1054,12 @@ jobs:
           }
           """, encoding="utf-8")
 
-          (root / "HybridFileTypeDetector.java").write_text("""// Copyright (c) 2022, the R8 project authors.
-          // BSD-style license; see https://r8.googlesource.com/r8/+/99487f622a4ef1afdda229eee0244f27010af19a/src/library_desugar/java/java/adapter/HybridFileTypeDetector.java
+          (root / "HybridFileTypeDetector.java").write_text("""// Copyright (c) 2022, the R8 project authors. BSD-style license.
           package java.adapter;
 
           import desugar.sun.nio.fs.DesugarDefaultFileTypeDetector;
           import java.io.IOException;
+          import java.nio.file.Files;
           import java.nio.file.Path;
           import java.nio.file.spi.FileTypeDetector;
 
@@ -1068,13 +1078,13 @@ jobs:
               static class PlatformFileTypeDetector extends FileTypeDetector {
                   @Override
                   public String probeContentType(Path path) throws IOException {
-                      return j$.nio.file.Files.probeContentType(j$.nio.file.Path.wrap_convert(path));
+                      return Files.probeContentType(path);
                   }
               }
           }
           """, encoding="utf-8")
 
-          print("Added official NIO HybridFileSystemProvider and HybridFileTypeDetector adapter sources.")
+          print("Prepared upstream NIO adapter source files for L8 compilation.")
           PY
 
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
