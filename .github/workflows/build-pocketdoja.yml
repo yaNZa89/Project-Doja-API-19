@@ -54,7 +54,7 @@ jobs:
           import sys
           path = Path(sys.argv[1])
           source = path.read_text(encoding="utf-8")
-          permission = '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\\n'
+          permission = '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n'
           if "android.permission.WRITE_EXTERNAL_STORAGE" not in source:
               if source.count("<application") != 1:
                   raise SystemExit("Could not uniquely locate application element in AndroidManifest.xml")
@@ -1135,17 +1135,33 @@ jobs:
           root, apk = Path(sys.argv[1]), Path(sys.argv[2])
           resource_root = root / "opendoja/src/main/resources"
           expected = {p.relative_to(resource_root).as_posix() for p in resource_root.rglob("*") if p.is_file()}
+          asset_root = root / "app/src/main/assets"
+          expected_assets = {"assets/" + p.relative_to(asset_root).as_posix()
+                             for p in asset_root.rglob("*") if p.is_file()}
           with zipfile.ZipFile(apk) as archive:
-              actual = {name.removeprefix("./") for name in archive.namelist()}
+              names = archive.namelist()
+              actual = {name.removeprefix("./") for name in names}
+              bad_entry = archive.testzip()
+          if bad_entry:
+              raise SystemExit(f"Corrupt ZIP entry in APK: {bad_entry}")
           missing = sorted(expected - actual)
           ma3 = {name for name in expected if name.startswith("opendoja/audio/mld/ma3/")}
           missing_ma3 = sorted(ma3 - actual)
+          missing_assets = sorted(expected_assets - actual)
           if missing:
               print("Missing classpath resources (first 30):", missing[:30])
               raise SystemExit(f"APK resource verification failed: {len(missing)} of {len(expected)} resources missing")
-          if len(ma3) != 595 or missing_ma3:
-              raise SystemExit(f"MA3 resource verification failed: expected 595, found in source {len(ma3)}, missing {len(missing_ma3)}")
-          print(f"APK resource verification PASS: {len(expected)} resources present, including all {len(ma3)} MA3 ROM resources.")
+          if len(expected) != 633 or len(ma3) != 595 or missing_ma3:
+              raise SystemExit(f"Source resource inventory mismatch: total={len(expected)} (expected 633), MA3={len(ma3)} (expected 595), missing MA3={len(missing_ma3)}")
+          if missing_assets:
+              print("Missing app assets (first 30):", missing_assets[:30])
+              raise SystemExit(f"APK asset verification failed: {len(missing_assets)} of {len(expected_assets)} assets missing")
+          with zipfile.ZipFile(apk) as archive:
+              names = set(archive.namelist())
+          for required in ("AndroidManifest.xml", "resources.arsc", "classes.dex"):
+              if required not in names:
+                  raise SystemExit(f"APK missing required Android package entry: {required}")
+          print(f"APK payload verification PASS: {len(expected)} Java resources, {len(ma3)} MA3 ROM resources, and {len(expected_assets)} app assets present; Android resource table and manifest present.")
           PY
 
           # Verify actual DEX class definitions, not merely references or strings.
