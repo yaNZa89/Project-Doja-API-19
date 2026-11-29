@@ -112,7 +112,7 @@ jobs:
           # through java.io too: Files.readAllBytes() opens a desugared
           # FileChannel and crashes on API 19 when its generated bridge is absent.
           source = resolver.read_text(encoding="utf-8")
-          signature = marker.rstrip("\\n")
+          signature = marker[:-1]
           start = source.find(signature)
           if start < 0:
               raise SystemExit("JAM metadata Path overload disappeared")
@@ -129,7 +129,7 @@ jobs:
                       break
           if end is None:
               raise SystemExit("Could not find end of JAM metadata Path overload")
-          replacement = signature + "\\n        return loadJamProperties(jamPath.toFile());\\n    }"
+          replacement = signature + chr(10) + "        return loadJamProperties(jamPath.toFile());" + chr(10) + "    }"
           source = source[:start] + replacement + source[end:]
           resolver.write_text(source, encoding="utf-8")
           check = resolver.read_text(encoding="utf-8")
