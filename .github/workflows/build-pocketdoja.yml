@@ -381,6 +381,66 @@ jobs:
           "$JAVA_HOME/bin/java" -version
           "$JAVA_HOME/bin/java" -version >/dev/null 2>&1
 
+      - name: Install early game-start crash capture and stage markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT/app/src/main/java/opendoja/android/EntryActivity.java" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+
+          # Install the uncaught-exception handler before any API-specific/runtime
+          # initialization. Previously it was installed after OpenDoJaPaths setup,
+          # leaving the earliest game-launch failures without a saved TXT trace.
+          early = """        super.onCreate(savedInstanceState);
+                  installCrashGuard(this);
+                  HomeActivity.logSession(this, "GAME_ACTIVITY_CRASH_GUARD_READY", null);
+          """
+          if "GAME_ACTIVITY_CRASH_GUARD_READY" not in source:
+              if source.count("        super.onCreate(savedInstanceState);") != 1:
+                  raise SystemExit("EntryActivity onCreate insertion point is not unique")
+              source = source.replace("        super.onCreate(savedInstanceState);", early.rstrip(), 1)
+
+          # Mark the completion of the vibration and host-path initialization so
+          # the next real-device TXT log identifies the exact startup boundary.
+          vibration = """        } catch (Throwable ignored) {
+                  }
+                  DoJaRuntime.setGlobalShutdownCallback"""
+          if "GAME_ACTIVITY_VIBRATION_INIT_DONE" not in source:
+              if source.count(vibration) != 1:
+                  raise SystemExit("Vibration initialization boundary not found uniquely")
+              source = source.replace(
+                  vibration,
+                  """        } catch (Throwable ignored) {
+                  }
+                  HomeActivity.logSession(this, "GAME_ACTIVITY_VIBRATION_INIT_DONE", null);
+                  DoJaRuntime.setGlobalShutdownCallback""",
+                  1
+              )
+
+          host_path = """        opendoja.host.OpenDoJaPaths.setHostDataRoot(java.nio.file.Paths.get(getFilesDir().getAbsolutePath()).resolve(".opendoja"));
+                  installCrashGuard(this);"""
+          if "GAME_ACTIVITY_HOST_PATHS_READY" not in source:
+              if source.count(host_path) != 1:
+                  raise SystemExit("Host-path initialization boundary not found uniquely")
+              source = source.replace(
+                  host_path,
+                  """        opendoja.host.OpenDoJaPaths.setHostDataRoot(java.nio.file.Paths.get(getFilesDir().getAbsolutePath()).resolve(".opendoja"));
+                  HomeActivity.logSession(this, "GAME_ACTIVITY_HOST_PATHS_READY", null);""",
+                  1
+              )
+
+          path.write_text(source, encoding="utf-8")
+          for marker in ("GAME_ACTIVITY_CRASH_GUARD_READY",
+                         "GAME_ACTIVITY_VIBRATION_INIT_DONE",
+                         "GAME_ACTIVITY_HOST_PATHS_READY"):
+              if marker not in source:
+                  raise SystemExit("Missing inserted marker: " + marker)
+          print("Early crash guard and game-start stage markers installed.")
+          PY
+
       - name: Harden runtime crash diagnostics and include session logs
         shell: bash
         run: |
