@@ -175,6 +175,17 @@ def decode(data: bytes):
     return {
         "vertices": skinned,
         "faces": faces,
+        "skeleton": [
+            {
+                "index": index,
+                "vertex_start": bone[2],
+                "vertex_end": bone[3],
+                "vertex_count": bone[0],
+                "parent": bone[1],
+                "world_matrix_12_12": list(world_matrices[index]),
+            }
+            for index, bone in enumerate(bones)
+        ],
         "counts": {
             "vertices": num_vertices,
             "triangles": num_t3,
@@ -233,7 +244,13 @@ def main():
     }
     report_path = args.output.with_suffix(".mesh.json")
     report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
-    print(json.dumps(report, indent=2))
+    skeleton_path = args.output.with_suffix(".skeleton.json")
+    skeleton_path.write_text(json.dumps({
+        "format": "MBAC-v5 bone hierarchy",
+        "coordinate_note": "World matrices are fixed-point 12.12; vertex ranges index the original MBAC vertex table.",
+        "bones": model["skeleton"],
+    }, indent=2) + "\\n", encoding="utf-8")
+    print(json.dumps({**report, "skeleton": str(skeleton_path)}, indent=2))
 
 
 if __name__ == "__main__":
