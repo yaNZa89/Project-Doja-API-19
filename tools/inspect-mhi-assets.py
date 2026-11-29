@@ -88,7 +88,10 @@ def read_sp_container(data: bytes):
                 if bad: continue
                 entries = []
                 for info in archive.infolist():
-                    entries.append(inspect_blob(info.filename, archive.read(info.filename)))
+                    payload = archive.read(info.filename)
+                    entries.append(inspect_blob(info.filename, payload))
+                    if info.filename.lower().endswith(".mtra"):
+                        (OUT / info.filename).write_bytes(payload)
                 return {"valid": True, "zip_offset": offset,
                         "entry_count": len(entries), "entries": entries}
         except (zipfile.BadZipFile, OSError, EOFError):
