@@ -552,11 +552,11 @@ jobs:
           # or a stale external-volume path). The previous code selected one folder once
           # and never retried after a FileOutputStream failure.
           home_source = home.read_text(encoding="utf-8")
-          start = home_source.find("    public static void logSession(android.content.Context context, String message, Throwable error) {")
-          end_marker = "\n\n\n    private static final String TAG = \"OpenDoJa\";"
-          end = home_source.find(end_marker, start)
+          signature = home_source.find("public static void logSession(")
+          start = home_source.rfind("\n", 0, signature) + 1 if signature >= 0 else -1
+          end = home_source.find('    private static final String TAG = "OpenDoJa";', start)
           if start < 0 or end < 0:
-              raise SystemExit("Could not uniquely locate HomeActivity.logSession method")
+              raise SystemExit("Could not locate HomeActivity.logSession boundaries")
           new_method = '''    public static void logSession(android.content.Context context, String message, Throwable error) {
                   synchronized (POCKET_DOJA_LOG_LOCK) {
                       String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)
@@ -616,7 +616,7 @@ jobs:
                       else android.util.Log.e("OpenDoJa", message, error);
                   }
               }'''
-          home_source = home_source[:start] + new_method + home_source[end:]
+          home_source = home_source[:start] + new_method + "\n\n\n" + home_source[end:]
           home.write_text(home_source, encoding="utf-8")
           print("Diagnostics now include per-process session logs, crash reports, and game-start checkpoints.")
           PY
