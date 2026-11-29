@@ -97,8 +97,7 @@ jobs:
                           lastCodingFailure = exception;
                       } catch (RuntimeException ignored) {
                       }
-                  }
-                  if (lastCodingFailure != null) throw lastCodingFailure;
+                  }                  if (lastCodingFailure != null) throw lastCodingFailure;
                   throw new IllegalStateException("No JAM property charsets configured");
               }
 
@@ -197,8 +196,7 @@ jobs:
                   String jamName = normalizedJam.getName();
                   if (!jamName.toLowerCase(java.util.Locale.ROOT).endsWith(".jam")) {
                       throw new IOException("Selected file is not a .jam: " + jamName);
-                  }
-                  if (!normalizedJam.isFile()) {
+                  }                  if (!normalizedJam.isFile()) {
                       throw new IOException("JAM file does not exist: " + normalizedJam);
                   }
                   java.io.File directory = normalizedJam.getParentFile();
@@ -265,6 +263,37 @@ jobs:
               raise SystemExit("EntryActivity was not switched to java.io.File locator")
           print("Patched launch-time JAM/JAR resolution to use java.io.File without invoking NIO Files/Paths.")
           PY
+      - name: Fix API 19 game identity SHA-256 FileChannel bridge crash
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT" <<'PY'
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1])
+          candidates = list(root.glob("**/GameIdentity.java"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected exactly one GameIdentity.java, found {len(candidates)}")
+          path = candidates[0]
+          source = path.read_text(encoding="utf-8")
+          old = "Files.newInputStream(path)"
+          new = "new java.io.FileInputStream(new java.io.File(path.toString()))"
+          count = source.count(old)
+          if count == 0:
+              if new in source:
+                  print("GameIdentity SHA-256 already uses java.io.FileInputStream.")
+              else:
+                  raise SystemExit("Could not locate Files.newInputStream(path) in GameIdentity.java; refusing an uncertain patch.")
+          elif count == 1:
+              source = source.replace(old, new, 1)
+              path.write_text(source, encoding="utf-8")
+              print("Replaced desugared Files.newInputStream with java.io.FileInputStream in GameIdentity SHA-256.")
+          else:
+              raise SystemExit(f"Expected one Files.newInputStream(path), found {count}")
+          check = path.read_text(encoding="utf-8")
+          if old in check:
+              raise SystemExit("NIO input-stream call remains in GameIdentity.java")
+          PY
       - name: Inspect API 19 game scanner NIO calls
         shell: bash
         run: |
@@ -297,8 +326,7 @@ jobs:
                   print("DEX cache mapping is already corrected.")
                   raise SystemExit(0)
               raise SystemExit("Expected class-loader DEX mapping line was not found; refusing an uncertain patch.")
-          if count != 1:
-              raise SystemExit(f"Expected exactly one DEX mapping line, found {count}.")
+          if count != 1:              raise SystemExit(f"Expected exactly one DEX mapping line, found {count}.")
           path.write_text(source.replace(wrong, right), encoding="utf-8")
           print("Corrected rewritten-JAR mapping to use the original JAR's DEX cache.")
           PY
@@ -397,8 +425,7 @@ jobs:
           curl -fL --retry 3 \
             https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.6/asm-9.6.jar \
             -o "$SOURCE_ROOT/.build-deps/asm-9.6.jar"
-          curl -fL --retry 3 \
-            https://dl.google.com/dl/android/maven2/androidx/multidex/multidex/2.0.1/multidex-2.0.1.aar \
+          curl -fL --retry 3 \            https://dl.google.com/dl/android/maven2/androidx/multidex/multidex/2.0.1/multidex-2.0.1.aar \
             -o "$SOURCE_ROOT/.build-deps/multidex-2.0.1.aar"
           curl -fL --retry 3 \
             https://dl.google.com/dl/android/maven2/com/android/tools/desugar_jdk_libs_nio/2.1.4/desugar_jdk_libs_nio-2.1.4.jar \
@@ -497,8 +524,7 @@ jobs:
             # NIO implementation classes, then feed them to L8 so its library
             # rewrite rules emit j$.adapter.* provider definitions.
             adapter_src="$SOURCE_ROOT/.build-deps/nio-adapter-src"
-            adapter_root="$SOURCE_ROOT/build-manual/nio-adapter-classes"
-            mkdir -p "$adapter_root"
+            adapter_root="$SOURCE_ROOT/build-manual/nio-adapter-classes"            mkdir -p "$adapter_root"
             "$POCKETDOJA_REAL_JAVA_HOME/bin/javac" -source 8 -target 8 \
               -classpath "$ANDROID_HOME/platforms/android-34/android.jar:$SOURCE_ROOT/build-manual/desugar-classes:$nio_lib" \
               -d "$adapter_root" \
@@ -597,8 +623,7 @@ jobs:
           path.write_text(source, encoding="utf-8")
           for marker in ("GAME_ACTIVITY_CRASH_GUARD_READY",
                          "GAME_ACTIVITY_VIBRATION_INIT_DONE",
-                         "GAME_ACTIVITY_HOST_PATHS_READY"):
-              if marker not in source:
+                         "GAME_ACTIVITY_HOST_PATHS_READY"):              if marker not in source:
                   raise SystemExit("Missing inserted marker: " + marker)
           print("Early crash guard and game-start stage markers installed.")
           PY
@@ -697,8 +722,7 @@ jobs:
                               foundCrash = true;
                               break;
                           }
-                      }
-                      if (!foundCrash) sb.append("  (no saved uncaught-crash report)\\n");
+                      }                      if (!foundCrash) sb.append("  (no saved uncaught-crash report)\\n");
                   } catch (Throwable crashReadFailure) {
                       sb.append("  could not read crash report: ").append(crashReadFailure).append('\\n');
                   }
@@ -797,8 +821,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - "$SOURCE_ROOT/app/src/main/java/opendoja/android/FocusHighlight.java" <<'PY'
-          from pathlib import Path
-          import sys
+          from pathlib import Path          import sys
           path = Path(sys.argv[1])
           source = path.read_text(encoding="utf-8")
           old = "            view.setDefaultFocusHighlightEnabled(false);"
@@ -897,8 +920,7 @@ jobs:
 
               @SuppressWarnings("unchecked")
               public static <K, V> Map<K, V> mapOf(Object... entries) {
-                  if (entries == null) throw new NullPointerException("entries");
-                  if ((entries.length & 1) != 0) throw new IllegalArgumentException("Expected key/value pairs");
+                  if (entries == null) throw new NullPointerException("entries");                  if ((entries.length & 1) != 0) throw new IllegalArgumentException("Expected key/value pairs");
                   LinkedHashMap<K, V> copy = new LinkedHashMap<>();
                   for (int i = 0; i < entries.length; i += 2) {
                       K key = (K) entries[i];
@@ -997,7 +1019,6 @@ jobs:
               elif replacement not in source:
                   raise SystemExit(f"Could not locate API 24 multiplyExact call in {relative}")
           print("Replaced both Math.multiplyExact calls with API 19-safe overflow checks.")
-
           bridge_source = root / "opendoja/src/main/java/opendoja/host/JamNamedModuleResourceBridge.java"
           bridge_text = bridge_source.read_text(encoding="utf-8")
           modern_encode = 'URLEncoder.encode(parts[i], StandardCharsets.UTF_8)'
@@ -1097,8 +1118,7 @@ jobs:
                                       writer.flush();
                                   }
                                   android.util.Log.e("OpenDoJa", "Crash report saved: " + destination, throwable);
-                                  break;
-                              } catch (Throwable writeFailure) {
+                                  break;                              } catch (Throwable writeFailure) {
                                   android.util.Log.e("OpenDoJa", "Could not save crash report: " + destination, writeFailure);
                               }
                           }
@@ -1197,8 +1217,7 @@ jobs:
                               saved = true;
                               break;
                           } catch (Throwable writeFailure) {
-                              android.util.Log.e("OpenDoJa", "Could not save crash report to " + destination, writeFailure);
-                          }
+                              android.util.Log.e("OpenDoJa", "Could not save crash report to " + destination, writeFailure);                          }
                       }
                       if (!saved) android.util.Log.e("OpenDoJa", "Crash report could not be persisted.");
                   } catch (Throwable reportFailure) {
@@ -1297,8 +1316,7 @@ jobs:
           )
           replace_once(
               "app/src/main/java/opendoja/android/HomeActivity.java",
-              """    private void launchJam(File jam) {""",
-              """    private void launchJam(File jam) {
+              """    private void launchJam(File jam) {""",              """    private void launchJam(File jam) {
                   logSession(this, "GAME_SELECTED jam=" + (jam == null ? "null" : jam.getAbsolutePath()), null);"""
           )
           replace_once(
@@ -1397,7 +1415,6 @@ jobs:
           import java.nio.file.FileSystem;
           import java.nio.file.FileSystems;
           import java.nio.file.spi.FileSystemProvider;
-
           public final class HybridFileSystemProvider {
               private static final FileSystemProvider INSTANCE = getFileSystemProvider();
               private static final FileSystem FILE_SYSTEM_INSTANCE =
@@ -1498,7 +1515,6 @@ jobs:
           print("Patched manual builder to package all non-class classpath resources into APK.")
           PY
           grep -n -A20 'Re-add every non-class resource' "$SOURCE_ROOT/tools/build-api19-manual.sh"
-
           python3 - "$SOURCE_ROOT" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" <<'PY'
           from pathlib import Path
           import sys
@@ -1597,8 +1613,7 @@ jobs:
           with zipfile.ZipFile(apk) as archive:
               dex_names = sorted(n for n in archive.namelist()
                                  if n == "classes.dex" or
-                                 (n.startswith("classes") and n.endswith(".dex")))
-              for dex_name in dex_names:
+                                 (n.startswith("classes") and n.endswith(".dex")))              for dex_name in dex_names:
                   data = archive.read(dex_name)
                   read_u32 = lambda offset: struct.unpack_from("<I", data, offset)[0]
                   string_count, string_offset = read_u32(56), read_u32(60)
@@ -1645,6 +1660,7 @@ jobs:
             source/**/app/src/main/java/opendoja/android/CustomFilePicker.java
             source/**/app/src/main/java/opendoja/android/DisplayActivity.java
             source/**/opendoja/src/main/java/opendoja/host/JamLauncher.java
+            source/**/opendoja/src/main/java/opendoja/host/JamGameIdentity.java
             source/**/opendoja/src/main/java/opendoja/host/JamMetadataResolver.java
             source/**/opendoja/src/main/java/opendoja/host/JamGameJarLocator.java
             source/**/opendoja/src/main/java/opendoja/host/JamGameClassLoaderFactory.java
