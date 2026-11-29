@@ -426,34 +426,37 @@ jobs:
             if [[ "$has_desugared_lib" -eq 0 ]]; then
               args+=(--desugared-lib "$config")
             fi
-            # The manual builder extracts part of the NIO JAR into its
-            # desugar-classes directory. Remove only those exact extracted
-            # class entries before passing the complete JAR to L8. This avoids
-            # duplicate definitions while retaining NIO classes outside the
-            # fs package (including channel adapters required by API 19).
+            # The manual builder extracts part of the NIO JAR into individual
+            # class-file inputs for L8. Keep those files intact: deleting them
+            # makes L8 fail because their paths are already in its argument list.
+            # Instead, create a filtered companion JAR containing only entries
+            # not already represented by extracted class files.
             desugar_classes="$SOURCE_ROOT/build-manual/desugar-classes"
             if [[ ! -d "$desugar_classes" ]]; then
               echo "::error::Extracted desugar classes directory is missing: $desugar_classes"
               exit 1
             fi
-            removed_nio_classes=0
-            while IFS= read -r entry; do
-              case "$entry" in
-                *.class)
-                  extracted="$desugar_classes/$entry"
-                  if [[ -f "$extracted" ]]; then
-                    rm -f "$extracted"
-                    removed_nio_classes=$((removed_nio_classes + 1))
-                  fi
-                  ;;
-              esac
-            done < <(jar tf "$nio_lib")
-            if [[ "$removed_nio_classes" -eq 0 ]]; then
-              echo "::error::No extracted NIO classes matched the NIO JAR; refusing an unverified L8 input."
-              exit 1
-            fi
-            args+=("$nio_lib")
-            echo "::notice::Removed $removed_nio_classes duplicate extracted NIO classes and added the complete NIO JAR to L8."
+            filtered_nio_lib="$SOURCE_ROOT/.build-deps/desugar_jdk_libs_nio-2.1.4-l8-extra.jar"
+            python3 - "$nio_lib" "$desugar_classes" "$filtered_nio_lib" <<'PYFILTER'
+          import sys, zipfile
+          source, extracted_root, destination = sys.argv[1:]
+          kept_classes = 0
+          skipped_duplicates = 0
+          with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as zout:
+              for item in zin.infolist():
+                  name = item.filename
+                  if name.endswith(".class") and __import__("os").path.isfile(__import__("os").path.join(extracted_root, name)):
+                      skipped_duplicates += 1
+                      continue
+                  zout.writestr(item, zin.read(name))
+                  if name.endswith(".class"):
+                      kept_classes += 1
+          if skipped_duplicates == 0 or kept_classes == 0:
+              raise SystemExit(f"Unsafe filtered NIO JAR: skipped={skipped_duplicates}, kept={kept_classes}")
+          print(f"Filtered NIO JAR: skipped {skipped_duplicates} existing classes; retained {kept_classes} additional classes.")
+          PYFILTER
+            args+=("$filtered_nio_lib")
+            echo "::notice::Added filtered NIO JAR to L8 while preserving all extracted class-file inputs."
             jar tf "$nio_lib" | grep -E 'DesugarChannels|nio/channels' | head -30 || true
             # Compile the R8 NIO conversion adapters against the extracted
             # NIO implementation classes, then feed them to L8 so its library
