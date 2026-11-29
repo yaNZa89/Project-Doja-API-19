@@ -820,7 +820,7 @@ jobs:
 
               public static long multiplyExact(long left, long right) {
                   long result = left * right;
-                  if (left != 0L && result / left != right) {
+                  if ((left == -1L && right == Long.MIN_VALUE)\n                          || (left != 0L && result / left != right)) {
                       throw new ArithmeticException("long overflow");
                   }
                   return result;
