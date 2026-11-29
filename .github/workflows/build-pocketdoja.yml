@@ -396,7 +396,7 @@ jobs:
           if "GAME_ACTIVITY_CRASH_GUARD_READY" not in source:
               if source.count(old) != 1:
                   raise SystemExit("EntryActivity onCreate insertion point is not unique")
-              new = old + "\n        installCrashGuard();\n        HomeActivity.logSession(this, \"GAME_ACTIVITY_CRASH_GUARD_READY\", null);"
+              new = old + "\n        installCrashGuard();\n        androidx.multidex.MultiDex.install(this);\n        HomeActivity.logSession(this, \"API19_MULTIDEX_INSTALL_DONE\", null);\n        HomeActivity.logSession(this, \"GAME_ACTIVITY_CRASH_GUARD_READY\", null);"
               source = source.replace(old, new, 1)
 
           vibration = "\n".join([
