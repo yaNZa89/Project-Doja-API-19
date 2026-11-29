@@ -553,10 +553,12 @@ jobs:
           # and never retried after a FileOutputStream failure.
           home_source = home.read_text(encoding="utf-8")
           signature = home_source.find("public static void logSession(")
-          start = home_source.rfind("\n", 0, signature) + 1 if signature >= 0 else -1
-          end = home_source.find('    private static final String TAG = "OpenDoJa";', start)
-          if start < 0 or end < 0:
-              raise SystemExit("Could not locate HomeActivity.logSession boundaries")
+          tag = home_source.find('    private static final String TAG = "OpenDoJa";')
+          if tag < 0:
+              raise SystemExit("Could not locate HomeActivity TAG insertion point")
+          start = home_source.rfind("\n", 0, signature) + 1 if signature >= 0 else tag
+          if signature >= 0 and start < 0:
+              raise SystemExit("Could not locate existing HomeActivity.logSession method")
           new_method = '''    public static void logSession(android.content.Context context, String message, Throwable error) {
                   synchronized (POCKET_DOJA_LOG_LOCK) {
                       String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)
@@ -616,7 +618,14 @@ jobs:
                       else android.util.Log.e("OpenDoJa", message, error);
                   }
               }'''
-          home_source = home_source[:start] + new_method + "\n\n\n" + home_source[end:]
+          if signature >= 0:
+              home_source = home_source[:start] + new_method + "\n\n\n" + home_source[tag:]
+          else:
+              fields = '''    private static final Object POCKET_DOJA_LOG_LOCK = new Object();
+              private static java.io.File pocketDoJaSessionLog;
+
+              '''
+              home_source = home_source[:tag] + fields + new_method + "\n\n\n" + home_source[tag:]
           home.write_text(home_source, encoding="utf-8")
           print("Diagnostics now include per-process session logs, crash reports, and game-start checkpoints.")
           PY
