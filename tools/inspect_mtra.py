@@ -43,8 +43,10 @@ def parse(path: Path):
     data = path.read_bytes()
     r = Reader(data)
     magic, version = struct.unpack("<2sH", r.take(4))
-    if magic != b"MT" or version != 5:
-        raise ValueError("expected MT version 5")
+    if magic != b"MT":
+        raise ValueError(f"unexpected MTRA signature {magic!r}")
+    if version != 5:
+        raise UnsupportedVersion(version)
     num_actions, num_segments, opaque, header_word = struct.unpack("<HH16sI", r.take(24))
     if num_actions > 4096 or num_segments > 4096:
         raise ValueError("unreasonable action/segment count")
@@ -130,6 +132,12 @@ def parse(path: Path):
     }
 
 
+class UnsupportedVersion(Exception):
+    def __init__(self, version):
+        super().__init__(f"unsupported MTRA version {version}")
+        self.version = version
+
+
 class UnknownSegment(Exception):
     def __init__(self, diagnostic):
         super().__init__(f"unknown segment type {diagnostic['type']} at 0x{diagnostic['offset']:x}")
@@ -149,6 +157,10 @@ def main():
             results.append({"status": "partial_unknown_segment", "file": path.name,
                             "file_size": path.stat().st_size,
                             "diagnostic": exc.diagnostic, "error": str(exc)})
+        except UnsupportedVersion as exc:
+            results.append({"status": "unsupported_version", "file": path.name,
+                            "file_size": path.stat().st_size, "version": exc.version,
+                            "error": str(exc)})
         except Exception as exc:
             results.append({"status": "error", "file": path.name,
                             "file_size": path.stat().st_size, "error": str(exc)})
