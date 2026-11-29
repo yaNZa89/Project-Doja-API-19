@@ -231,6 +231,8 @@ def main():
         "bytes_consumed": model["bytes_consumed"],
         "file_size": model["file_size"],
     }
+    report_path = args.output.with_suffix(".mesh.json")
+    report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
 
 
