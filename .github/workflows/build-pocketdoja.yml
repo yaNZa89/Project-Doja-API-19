@@ -148,6 +148,91 @@ jobs:
           print("Patched JAM scan and icon metadata reads to use java.io.File/InputStream; no NIO default provider is invoked.")
           PY
 
+      - name: Fix API 19 launch JAR locator to avoid NIO filesystem provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT/opendoja/src/main/java/opendoja/host/JamGameJarLocator.java" "$SOURCE_ROOT/app/src/main/java/opendoja/android/EntryActivity.java" <<'PY'
+          from pathlib import Path
+          import sys
+
+          locator_path, entry_path = map(Path, sys.argv[1:])
+          source = locator_path.read_text(encoding="utf-8")
+          marker = "    public static Path locate(Path jamPath) throws IOException {\\n"
+          overload = """    public static java.io.File locate(java.io.File jamFile) throws IOException {
+                  if (jamFile == null) throw new IOException("JAM file is null");
+                  java.io.File normalizedJam = jamFile.getCanonicalFile();
+                  String jamName = normalizedJam.getName();
+                  if (!jamName.toLowerCase(java.util.Locale.ROOT).endsWith(".jam")) {
+                      throw new IOException("Selected file is not a .jam: " + jamName);
+                  }
+                  if (!normalizedJam.isFile()) {
+                      throw new IOException("JAM file does not exist: " + normalizedJam);
+                  }
+                  java.io.File directory = normalizedJam.getParentFile();
+                  if (directory == null) {
+                      throw new IOException("JAM must be stored in a directory: " + normalizedJam);
+                  }
+
+                  String baseName = jamName.substring(0, jamName.length() - 4);
+                  java.io.File rewrittenJar = new java.io.File(directory, baseName + ".dex.rewritten.jar");
+                  if (!rewrittenJar.isFile()) {
+                      rewrittenJar = new java.io.File(directory, baseName + ".rewritten.jar");
+                  }
+                  if (rewrittenJar.isFile()) return rewrittenJar.getAbsoluteFile();
+
+                  java.io.File sameBaseJar = new java.io.File(directory, baseName + ".jar");
+                  if (sameBaseJar.isFile()) return sameBaseJar.getAbsoluteFile();
+
+                  Properties properties = JamMetadataResolver.loadJamProperties(normalizedJam);
+                  String packageUrl = properties.getProperty("PackageURL");
+                  if (packageUrl != null && !opendoja.compat.lang.StringCompat.isBlank(packageUrl)) {
+                      String trimmed = packageUrl.trim();
+                      int slash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\\\'));
+                      String fileName = slash >= 0 ? trimmed.substring(slash + 1) : trimmed;
+                      if (fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".jar")) {
+                          java.io.File candidate = new java.io.File(directory, fileName);
+                          if (candidate.isFile()) return candidate.getAbsoluteFile();
+                      }
+                  }
+
+                  java.io.File[] entries = directory.listFiles();
+                  List<java.io.File> siblingJars = new ArrayList<>();
+                  if (entries != null) {
+                      for (java.io.File entry : entries) {
+                          if (entry.isFile() && entry.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".jar")) {
+                              siblingJars.add(entry);
+                          }
+                      }
+                  }
+                  siblingJars.sort(Comparator.comparing(file -> file.getName().toLowerCase(java.util.Locale.ROOT)));
+                  if (siblingJars.size() == 1) return siblingJars.get(0).getAbsoluteFile();
+
+                  throw new IOException("Could not find a matching .jar next to " + jamName);
+              }
+
+          """
+          if "locate(java.io.File jamFile)" not in source:
+              if source.count(marker) != 1:
+                  raise SystemExit("Could not uniquely locate Path-based JAR locator")
+              source = source.replace(marker, overload + marker, 1)
+              locator_path.write_text(source, encoding="utf-8")
+
+          entry = entry_path.read_text(encoding="utf-8")
+          old = "JamGameJarLocator.locate(java.nio.file.Paths.get(jam.getAbsolutePath())).toFile()"
+          new = "JamGameJarLocator.locate(jam)"
+          if old in entry:
+              if entry.count(old) != 1:
+                  raise SystemExit("Expected exactly one launch-time NIO JAR locator call")
+              entry = entry.replace(old, new, 1)
+              entry_path.write_text(entry, encoding="utf-8")
+          elif new not in entry:
+              raise SystemExit("EntryActivity launch-time JAR locator call not found")
+
+          if "JamGameJarLocator.locate(jam)" not in entry_path.read_text(encoding="utf-8"):
+              raise SystemExit("EntryActivity was not switched to java.io.File locator")
+          print("Patched launch-time JAM/JAR resolution to use java.io.File without invoking NIO Files/Paths.")
+          PY
       - name: Inspect API 19 game scanner NIO calls
         shell: bash
         run: |
@@ -341,6 +426,10 @@ jobs:
             if [[ "$has_desugared_lib" -eq 0 ]]; then
               args+=(--desugared-lib "$config")
             fi
+            # The NIO artifact is a separate program input. Merely downloading it
+            # and passing the configuration does not emit j$.nio.channels helpers.
+            args+=("$nio_lib")
+            echo "::notice::Added NIO implementation JAR to L8 program inputs: $nio_lib"
             # Compile the R8 NIO conversion adapters against the extracted
             # NIO implementation classes, then feed them to L8 so its library
             # rewrite rules emit j$.adapter.* provider definitions.
@@ -1429,6 +1518,7 @@ jobs:
               "Lj$/adapter/HybridFileTypeDetector;",
               "Lj$/nio/file/FileSystems;",
               "Lj$/nio/file/Paths;",
+              "Lj$/nio/channels/DesugarChannels;",
           }
           found = set()
 
@@ -1467,7 +1557,7 @@ jobs:
           missing = wanted - found
           if missing:
               raise SystemExit("APK DEX verification failed; missing definitions: " + ", ".join(sorted(missing)))
-          print("APK DEX verification PASS: both j$.adapter classes and NIO FileSystems/Paths are defined.")
+          print("APK DEX verification PASS: NIO adapters, FileSystems/Paths, and DesugarChannels are defined.")
           PY
 
       - name: Upload APK
