@@ -191,8 +191,26 @@ jobs:
           adb shell monkey -p com.shibesan.pocketdoja 1 >/dev/null
           sleep 8
 
-          # Dump the real UI and tap the visible menu button, then Import .JAM.
-          adb shell input tap 417 42
+          # Dump the real UI first. The API 19 screen has a navigation icon (☰)
+          # and a separate overflow button (...). Import .JAM is under overflow,
+          # not the navigation drawer.
+          adb shell uiautomator dump /data/local/tmp/menu-before.xml >/dev/null
+          adb pull /data/local/tmp/menu-before.xml diagnostics/menu-before.xml
+          python3 - <<'PY' > diagnostics/overflow-tap.txt
+          import re
+          s=open("diagnostics/menu-before.xml",encoding="utf-8").read()
+          nodes=re.findall(r'<node[^>]*text="([^"]*)"[^>]*bounds="([^"]+)"',s)
+          for text,bounds in nodes:
+              if text.strip() == "...":
+                  n=list(map(int,re.findall(r'\\d+',bounds)))
+                  if len(n)==4:
+                      print((n[0]+n[2])//2,(n[1]+n[3])//2)
+                      break
+          else:
+              raise SystemExit("Overflow (...) button not found in UI hierarchy: "+str(nodes))
+          PY
+          read -r OX OY < diagnostics/overflow-tap.txt
+          adb shell input tap "$OX" "$OY"
           sleep 2
           adb shell uiautomator dump /data/local/tmp/menu.xml >/dev/null
           adb pull /data/local/tmp/menu.xml diagnostics/menu.xml
