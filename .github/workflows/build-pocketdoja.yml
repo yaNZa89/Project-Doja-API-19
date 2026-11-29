@@ -870,36 +870,6 @@ jobs:
           print(f"API 19 collection compatibility patch applied: {changed} call sites; helper={helper}")
           PY
 
-      - name: Stamp unique build identity into TXT diagnostics
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - "$SOURCE_ROOT" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" <<'PY'
-          from pathlib import Path
-          import sys
-          root = Path(sys.argv[1])
-          sha = sys.argv[2][:12]
-          run_number = sys.argv[3]
-          old = "2026-11-22 api19 jam-crash-diagnostics"
-          new = f"api19 build #{run_number} ({sha})"
-          targets = (
-              root / "app/src/main/java/opendoja/android/HomeActivity.java",
-              root / "app/src/main/java/opendoja/android/EntryActivity.java",
-          )
-          replaced = 0
-          for path in targets:
-              source = path.read_text(encoding="utf-8")
-              count = source.count(old)
-              if count:
-                  path.write_text(source.replace(old, new), encoding="utf-8")
-                  replaced += count
-              elif new not in source:
-                  raise SystemExit(f"Build identity marker missing in {path}")
-          if replaced != 3:
-              raise SystemExit(f"Expected to stamp 3 diagnostic labels, replaced {replaced}")
-          print(f"Stamped runtime TXT diagnostics with build #{run_number} ({sha}).")
-          PY
-
       - name: Build Android 4.4 API 19 debug APK
         shell: bash
         run: |
@@ -1377,6 +1347,31 @@ jobs:
           PY
           grep -n -A20 'Re-add every non-class resource' "$SOURCE_ROOT/tools/build-api19-manual.sh"
 
+          python3 - "$SOURCE_ROOT" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" <<'PY'
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1])
+          sha = sys.argv[2][:12]
+          run_number = sys.argv[3]
+          old = "2026-11-22 api19 jam-crash-diagnostics"
+          new = f"api19 build #{run_number} ({sha})"
+          targets = (
+              root / "app/src/main/java/opendoja/android/HomeActivity.java",
+              root / "app/src/main/java/opendoja/android/EntryActivity.java",
+          )
+          replaced = 0
+          for path in targets:
+              source = path.read_text(encoding="utf-8")
+              count = source.count(old)
+              if count:
+                  path.write_text(source.replace(old, new), encoding="utf-8")
+                  replaced += count
+              elif new not in source:
+                  raise SystemExit(f"Build identity marker missing in {path}")
+          if replaced != 3:
+              raise SystemExit(f"Expected to stamp 3 diagnostic labels, replaced {replaced}")
+          print(f"Stamped runtime TXT diagnostics with build #{run_number} ({sha}).")
+          PY
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
           "$SOURCE_ROOT/tools/build-api19-manual.sh"
           APK="$SOURCE_ROOT/build-manual/PocketDoJa-legacy-v1.3.0a-api19-debug.apk"
