@@ -1083,6 +1083,40 @@ jobs:
           print("Prepared upstream NIO adapter source files for L8 compilation.")
           PY
 
+      - name: Preserve Java classpath resources in the APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT/tools/build-api19-manual.sh" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          marker = 'zip -j -q "$OUT_DIR/unsigned.apk" "${DEX_FILES[@]}"\n'
+          addition = marker + '''# D8 consumes .class files but does not put arbitrary classpath resources
+          # into DEX. Re-add every non-class resource at its original classpath
+          # path so Class.getResourceAsStream() can resolve bundled ROM data.
+          RESOURCE_COUNT="$(find "$OUT_DIR/classes" -type f ! -name '*.class' | wc -l | tr -d ' ')"
+          if [[ "$RESOURCE_COUNT" -gt 0 ]]; then
+            (cd "$OUT_DIR/classes" && find . -type f ! -name '*.class' -print | zip -q "$OUT_DIR/unsigned.apk" -@)
+          fi
+          if [[ -d "$ROOT/opendoja/src/main/resources" ]]; then
+            EXPECTED_RESOURCE_COUNT="$(find "$ROOT/opendoja/src/main/resources" -type f | wc -l | tr -d ' ')"
+            if [[ "$RESOURCE_COUNT" -lt "$EXPECTED_RESOURCE_COUNT" ]]; then
+              echo "::error::Only $RESOURCE_COUNT classpath resources staged; expected at least $EXPECTED_RESOURCE_COUNT."
+              exit 1
+            fi
+          fi
+          '''
+          if source.count(marker) != 1:
+              raise SystemExit("Could not uniquely locate APK DEX assembly line")
+          if "Re-add every non-class resource" not in source:
+              source = source.replace(marker, addition, 1)
+              path.write_text(source, encoding="utf-8")
+          print("Patched manual builder to package all non-class classpath resources into APK.")
+          PY
+          grep -n -A20 'Re-add every non-class resource' "$SOURCE_ROOT/tools/build-api19-manual.sh"
+
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
           "$SOURCE_ROOT/tools/build-api19-manual.sh"
           APK="$SOURCE_ROOT/build-manual/PocketDoJa-legacy-v1.3.0a-api19-debug.apk"
