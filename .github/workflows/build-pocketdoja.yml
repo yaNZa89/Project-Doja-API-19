@@ -1,5 +1,5 @@
 name: Build PocketDoJa API 19 from uploaded ZIP
-# Rebuild trigger: validate the repaired emulator-test handoff.
+# Rebuild trigger: prioritize shared PocketDoJa TXT logs on every session event; build-only.
 
 on:
   workflow_dispatch:
@@ -775,7 +775,7 @@ jobs:
                                       android.os.Environment.DIRECTORY_DOWNLOADS), "PocketDoJa");
                       java.io.File cachedFolder = pocketDoJaSessionLog == null
                               ? null : pocketDoJaSessionLog.getParentFile();
-                      java.io.File[] folders = { cachedFolder, downloads,
+                      java.io.File[] folders = { downloads, cachedFolder,
                               context.getExternalFilesDir("diagnostics"),
                               new java.io.File(context.getFilesDir(), "diagnostics") };
                       java.io.IOException lastFailure = null;
