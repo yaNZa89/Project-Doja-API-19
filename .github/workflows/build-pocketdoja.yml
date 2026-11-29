@@ -688,7 +688,6 @@ jobs:
           helper.write_text("""package opendoja.host.compat;
 
           import java.util.ArrayList;
-          import java.util.Arrays;
           import java.util.Collection;
           import java.util.Collections;
           import java.util.LinkedHashMap;
@@ -703,53 +702,50 @@ jobs:
 
               @SafeVarargs
               public static <T> List<T> listOf(T... values) {
+                  if (values == null) throw new NullPointerException("values");
                   ArrayList<T> copy = new ArrayList<>();
-                  if (values != null) {
-                      for (T value : values) {
-                          if (value == null) throw new NullPointerException("List element");
-                          copy.add(value);
-                      }
+                  for (T value : values) {
+                      if (value == null) throw new NullPointerException("List element");
+                      copy.add(value);
                   }
                   return Collections.unmodifiableList(copy);
               }
 
               public static <T> List<T> copyList(Collection<? extends T> values) {
+                  if (values == null) throw new NullPointerException("values");
                   ArrayList<T> copy = new ArrayList<>();
-                  if (values != null) {
-                      for (T value : values) {
-                          if (value == null) throw new NullPointerException("List element");
-                          copy.add(value);
-                      }
+                  for (T value : values) {
+                      if (value == null) throw new NullPointerException("List element");
+                      copy.add(value);
                   }
                   return Collections.unmodifiableList(copy);
               }
 
               public static <T> Set<T> copySet(Collection<? extends T> values) {
+                  if (values == null) throw new NullPointerException("values");
                   LinkedHashSet<T> copy = new LinkedHashSet<>();
-                  if (values != null) {
-                      for (T value : values) {
-                          if (value == null) throw new NullPointerException("Set element");
-                          if (!copy.add(value)) throw new IllegalArgumentException("Duplicate set element");
-                      }
+                  for (T value : values) {
+                      if (value == null) throw new NullPointerException("Set element");
+                      copy.add(value);
                   }
                   return Collections.unmodifiableSet(copy);
               }
 
               public static <K, V> Map<K, V> copyMap(Map<? extends K, ? extends V> values) {
+                  if (values == null) throw new NullPointerException("values");
                   LinkedHashMap<K, V> copy = new LinkedHashMap<>();
-                  if (values != null) {
-                      for (Map.Entry<? extends K, ? extends V> entry : values.entrySet()) {
-                          if (entry.getKey() == null || entry.getValue() == null) {
-                              throw new NullPointerException("Map key/value");
-                          }
-                          copy.put(entry.getKey(), entry.getValue());
+                  for (Map.Entry<? extends K, ? extends V> entry : values.entrySet()) {
+                      if (entry.getKey() == null || entry.getValue() == null) {
+                          throw new NullPointerException("Map key/value");
                       }
+                      copy.put(entry.getKey(), entry.getValue());
                   }
                   return Collections.unmodifiableMap(copy);
               }
 
               @SuppressWarnings("unchecked")
               public static <K, V> Map<K, V> mapOf(Object... entries) {
+                  if (entries == null) throw new NullPointerException("entries");
                   if ((entries.length & 1) != 0) throw new IllegalArgumentException("Expected key/value pairs");
                   LinkedHashMap<K, V> copy = new LinkedHashMap<>();
                   for (int i = 0; i < entries.length; i += 2) {
