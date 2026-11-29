@@ -43,8 +43,10 @@ jobs:
             mhi-asset-report/extracted-assets/player.obj
           mkdir -p native-android/app/src/main/assets
           cp mhi-asset-report/extracted-assets/player.obj native-android/app/src/main/assets/player.obj
+          cp mhi-asset-report/extracted-assets/player.skeleton.json native-android/app/src/main/assets/player.skeleton.json
           python -c "from PIL import Image; Image.open('mhi-asset-report/extracted-assets/syokibugu__14339__gard_00.bmp').convert('RGBA').save('native-android/app/src/main/assets/gard_00.png', optimize=True)"
           test -s native-android/app/src/main/assets/player.obj
+          test -s native-android/app/src/main/assets/player.skeleton.json
           test -s native-android/app/src/main/assets/gard_00.png
       - name: Build API 19 APK
         working-directory: native-android
