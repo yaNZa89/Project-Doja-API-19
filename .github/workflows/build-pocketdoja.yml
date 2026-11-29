@@ -547,6 +547,77 @@ jobs:
               "game thread checkpoint"
           )
 
+          # Make the always-on log writer retry alternate storage locations when a
+          # directory exists but opening the file fails (for example, storage permission
+          # or a stale external-volume path). The previous code selected one folder once
+          # and never retried after a FileOutputStream failure.
+          home_source = home.read_text(encoding="utf-8")
+          start = home_source.find("    public static void logSession(android.content.Context context, String message, Throwable error) {")
+          end_marker = "\n\n\n    private static final String TAG = \"OpenDoJa\";"
+          end = home_source.find(end_marker, start)
+          if start < 0 or end < 0:
+              raise SystemExit("Could not uniquely locate HomeActivity.logSession method")
+          new_method = '''    public static void logSession(android.content.Context context, String message, Throwable error) {
+                  synchronized (POCKET_DOJA_LOG_LOCK) {
+                      String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)
+                              .format(new java.util.Date());
+                      StringBuilder line = new StringBuilder()
+                              .append(time).append(" ")
+                              .append(android.os.Process.myPid()).append("/")
+                              .append(Thread.currentThread().getName()).append(" ")
+                              .append(message == null ? "" : message).append("\\n");
+                      if (error != null) {
+                          java.io.StringWriter trace = new java.io.StringWriter();
+                          error.printStackTrace(new java.io.PrintWriter(trace));
+                          line.append(trace).append("\\n");
+                      }
+                      java.io.File downloads = new java.io.File(
+                              android.os.Environment.getExternalStoragePublicDirectory(
+                                      android.os.Environment.DIRECTORY_DOWNLOADS), "PocketDoJa");
+                      java.io.File[] folders = {
+                              downloads,
+                              context.getExternalFilesDir("diagnostics"),
+                              new java.io.File(context.getFilesDir(), "diagnostics")
+                      };
+                      java.io.IOException lastFailure = null;
+                      boolean saved = false;
+                      for (java.io.File folder : folders) {
+                          if (folder == null) continue;
+                          try {
+                              if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory()) {
+                                  throw new java.io.IOException("Cannot create diagnostics folder: " + folder);
+                              }
+                              if (pocketDoJaSessionLog == null
+                                      || !pocketDoJaSessionLog.getParentFile().equals(folder)) {
+                                  String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",
+                                          java.util.Locale.US).format(new java.util.Date());
+                                  pocketDoJaSessionLog = new java.io.File(folder,
+                                          "pocketdoja_logcat_" + stamp + ".txt");
+                              }
+                              try (java.io.FileOutputStream out =
+                                           new java.io.FileOutputStream(pocketDoJaSessionLog, true)) {
+                                  out.write(line.toString().getBytes(java.nio.charset.Charset.forName("UTF-8")));
+                                  out.flush();
+                              }
+                              android.util.Log.i("OpenDoJa", "Session log saved: "
+                                      + pocketDoJaSessionLog.getAbsolutePath());
+                              saved = true;
+                              break;
+                          } catch (java.io.IOException failure) {
+                              lastFailure = failure;
+                              pocketDoJaSessionLog = null;
+                              android.util.Log.e("OpenDoJa", "Cannot write session log in " + folder, failure);
+                          }
+                      }
+                      if (!saved) {
+                          android.util.Log.e("OpenDoJa", "No writable PocketDoJa diagnostics location", lastFailure);
+                      }
+                      if (error == null) android.util.Log.i("OpenDoJa", message);
+                      else android.util.Log.e("OpenDoJa", message, error);
+                  }
+              }'''
+          home_source = home_source[:start] + new_method + home_source[end:]
+          home.write_text(home_source, encoding="utf-8")
           print("Diagnostics now include per-process session logs, crash reports, and game-start checkpoints.")
           PY
 
