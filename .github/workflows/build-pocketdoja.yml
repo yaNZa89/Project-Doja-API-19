@@ -348,11 +348,33 @@ jobs:
             # class definition, causing NoClassDefFoundError on Android 4.4.
             adapter_root="$SOURCE_ROOT/build-manual/nio-adapters"
             mkdir -p "$adapter_root"
-            # Archive paths vary by published NIO library version. Locate
-            # provider classes by basename and preserve their real entry paths.
+            # Locate the provider classes by name; their archive directory
+            # is not stable between published desugar_jdk_libs_nio versions.
+            adapter_root="$SOURCE_ROOT/build-manual/nio-adapters"
+            mkdir -p "$adapter_root"
             mapfile -t adapter_entries < <(
               unzip -Z1 "$nio_lib" |
-                grep -E '(^|/)(HybridFileSystemProvider|HybridFileTypeDetector)(\\$[^/]*)?\\.class
+                grep -E 'HybridFileSystemProvider|HybridFileTypeDetector' |
+                grep -F '.class' |
+                sort
+            )
+            if [[ "${#adapter_entries[@]}" -eq 0 ]]; then
+              echo "::error::No NIO provider adapter classes found in $nio_lib"
+              unzip -Z1 "$nio_lib" | grep -Ei 'adapter|Hybrid|FileSystemProvider|FileTypeDetector' | head -100 || true
+              exit 1
+            fi
+            for entry in "${adapter_entries[@]}"; do
+              unzip -oq "$nio_lib" "$entry" -d "$adapter_root"
+            done
+            mapfile -t adapter_classes < <(find "$adapter_root" -type f -name '*.class' | sort)
+            if ! printf '%s\\n' "${adapter_classes[@]}" | grep -q 'HybridFileSystemProvider.class'; then
+              echo "::error::HybridFileSystemProvider class was not extracted from $nio_lib"
+              printf 'Extracted entries: %s\\n' "${adapter_entries[@]}"
+              exit 1
+            fi
+            args+=("${adapter_classes[@]}")
+            echo "::notice::Added ${#adapter_classes[@]} NIO adapter classes to L8:"
+            printf '::notice::  %s\\n' "${adapter_entries[@]}"
             echo "::notice::L8 args: $(printf '%q ' "${args[@]}")"
           fi
 
