@@ -176,6 +176,10 @@ def main():
             payload = archive.read(info.filename)
             item = inspect_blob(info.filename, payload)
             embedded_jar_archives.extend(scan_embedded_archives(info.filename, payload))
+            if b".mbac" in payload.lower():
+                raw_dir = OUT / "raw"
+                raw_dir.mkdir(exist_ok=True)
+                (raw_dir / info.filename.replace("/", "_")).write_bytes(payload)
             item["compressed_size"] = info.compress_size
             item["compression_method"] = info.compress_type
             if info.filename.endswith(".class"):
