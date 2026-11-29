@@ -20,6 +20,56 @@ def signature(data: bytes):
     if data.startswith((b"GIF87a", b"GIF89a")): return "GIF"
     return "unknown"
 
+def parse_class_file(name: str, data: bytes):
+    """Read JVM class metadata without executing bytecode."""
+    import struct
+    if len(data) < 10 or data[:4] != bytes.fromhex("cafebabe"): return None
+    pos = 4
+    minor, major, count = struct.unpack_from(">HHH", data, pos); pos += 6
+    cp = [None] * count
+    i = 1
+    while i < count:
+        tag = data[pos]; pos += 1
+        if tag == 1:
+            n = struct.unpack_from(">H", data, pos)[0]; pos += 2
+            cp[i] = (tag, data[pos:pos+n].decode("utf-8", "replace")); pos += n
+        elif tag in (3, 4): cp[i] = (tag, data[pos:pos+4].hex()); pos += 4
+        elif tag in (5, 6): cp[i] = (tag, data[pos:pos+8].hex()); pos += 8; i += 1
+        elif tag in (7, 8, 16, 19, 20): cp[i] = (tag, struct.unpack_from(">H", data, pos)[0]); pos += 2
+        elif tag in (9, 10, 11, 12, 17, 18): cp[i] = (tag, struct.unpack_from(">HH", data, pos)); pos += 4
+        elif tag == 15: cp[i] = (tag, data[pos], struct.unpack_from(">H", data, pos+1)[0]); pos += 3
+        else: return {"error": "unknown constant-pool tag %d" % tag, "offset": pos-1}
+        i += 1
+    def utf(idx):
+        x = cp[idx] if 0 < idx < len(cp) else None
+        return x[1] if x and x[0] == 1 else "#%d" % idx
+    flags, this_idx, super_idx = struct.unpack_from(">HHH", data, pos); pos += 6
+    this = cp[this_idx]; sup = cp[super_idx] if super_idx else None
+    class_name = utf(this[1]) if this and this[0] == 7 else name
+    super_name = utf(sup[1]) if sup and sup[0] == 7 else None
+    ninterfaces = struct.unpack_from(">H", data, pos)[0]; pos += 2
+    interfaces = []
+    for _ in range(ninterfaces):
+        idx = struct.unpack_from(">H", data, pos)[0]; pos += 2
+        interfaces.append(utf(cp[idx][1]) if cp[idx] and cp[idx][0] == 7 else "#%d" % idx)
+    def read_members():
+        nonlocal pos
+        n = struct.unpack_from(">H", data, pos)[0]; pos += 2
+        out = []
+        for _ in range(n):
+            access, ni, di, na = struct.unpack_from(">HHHH", data, pos); pos += 8
+            attrs = []
+            for _ in range(na):
+                ai, length = struct.unpack_from(">HI", data, pos); pos += 6
+                attrs.append(utf(ai)); pos += length
+            out.append({"name": utf(ni), "descriptor": utf(di), "access": hex(access), "attributes": attrs})
+        return out
+    fields, methods = read_members(), read_members()
+    refs = sorted(set(utf(x[1]) for x in cp if x and x[0] == 7))
+    return {"class_name": class_name, "super_class": super_name, "interfaces": interfaces,
+            "major_version": major, "minor_version": minor, "constant_pool_count": count,
+            "referenced_classes": refs, "fields": fields, "methods": methods}
+
 def inspect_blob(name: str, data: bytes):
     hits = {}
     for token in (b"MTRA", b"Figure", b"figure", b"Skeleton", b"Animation", b"Model"):
@@ -65,7 +115,7 @@ def main():
             item = inspect_blob(info.filename, archive.read(info.filename))
             item["compressed_size"] = info.compress_size
             item["compression_method"] = info.compress_type
-            jar_report.append(item)
+            if info.filename.endswith(".class"):\n                item["class_metadata"] = parse_class_file(info.filename, archive.read(info.filename))\n            jar_report.append(item)
     sp_bytes = sp.read_bytes()
     sp_report = inspect_blob(sp.name, sp_bytes)
     embedded_sp = read_sp_container(sp_bytes)
@@ -82,6 +132,17 @@ def main():
               "", "## JAR entries", "", "| Entry | Bytes | Signature |", "|---|---:|---|"]
     for item in jar_report:
         lines.append(f"| {item['name']} | {item['size']:,} | {item['signature']} |")
+    lines += ["", "## Java class metadata", ""]
+    for item in jar_report:
+        meta = item.get("class_metadata")
+        if meta:
+            lines.append("### " + meta["class_name"])
+            lines.append("- Superclass: %s; class-file version: %s.%s" % (meta["super_class"], meta["major_version"], meta["minor_version"]))
+            lines.append("- Interfaces: " + (", ".join(meta["interfaces"]) or "(none)"))
+            lines.append("- Fields: %d; methods: %d" % (len(meta["fields"]), len(meta["methods"])))
+            lines.append("- Referenced classes: " + ", ".join(meta["referenced_classes"][:80]))
+            lines.append("- Methods: " + ", ".join(x["name"] + x["descriptor"] for x in meta["methods"]))
+            lines.append("")
     lines += ["", "## SP header", "", f"- Signature: {sp_report['signature']}",
               f"- First 64 bytes: {sp_report['header_hex']}",
               f"- Embedded ZIP valid: {embedded_sp['valid']}",
