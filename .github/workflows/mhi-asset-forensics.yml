@@ -59,3 +59,5 @@ jobs:
           name: monster-hunter-i-asset-inventory
           path: mhi-asset-report/
           if-no-files-found: error
+
+# MTRA parser diagnostics are retained even when an animation variant is unsupported.
