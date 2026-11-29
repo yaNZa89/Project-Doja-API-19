@@ -1,0 +1,50 @@
+name: Monster Hunter i native API 19 preview
+
+on:
+  push:
+    branches: [feature/mhi-asset-forensics]
+    paths:
+      - "native-android/**"
+      - "tools/inspect-mhi-assets.py"
+      - "tools/mbac_v5_to_obj.py"
+      - "test-assets/mhi_9.*"
+      - ".github/workflows/native-monster-hunter.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Extract player mesh from original DoJa package
+        run: |
+          set -euo pipefail
+          python3 tools/inspect-mhi-assets.py
+          python3 tools/mbac_v5_to_obj.py \
+            mhi-asset-report/extracted-assets/syokibugu__00003__pc1_gard_00.mbac \
+            mhi-asset-report/extracted-assets/player.obj
+          mkdir -p native-android/app/src/main/assets
+          cp mhi-asset-report/extracted-assets/player.obj native-android/app/src/main/assets/player.obj
+          test -s native-android/app/src/main/assets/player.obj
+      - name: Build API 19 APK
+        working-directory: native-android
+        run: gradle --no-daemon assembleDebug
+      - name: Publish native preview APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: monster-hunter-i-native-api19-preview
+          path: native-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
