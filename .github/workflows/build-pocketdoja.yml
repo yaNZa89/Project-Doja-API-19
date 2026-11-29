@@ -765,11 +765,11 @@ jobs:
           """, encoding="utf-8")
 
           replacements = {
-              r"\\b(?:java\\.util\\.)?List\\.of\\(": "opendoja.host.compat.Api19Collections.listOf(",
-              r"\\b(?:java\\.util\\.)?List\\.copyOf\\(": "opendoja.host.compat.Api19Collections.copyList(",
-              r"\\b(?:java\\.util\\.)?Set\\.copyOf\\(": "opendoja.host.compat.Api19Collections.copySet(",
-              r"\\b(?:java\\.util\\.)?Map\\.of\\(": "opendoja.host.compat.Api19Collections.mapOf(",
-              r"\\b(?:java\\.util\\.)?Map\\.copyOf\\(": "opendoja.host.compat.Api19Collections.copyMap(",
+              r"\b(?:java\.util\.)?List\.of\(": "opendoja.host.compat.Api19Collections.listOf(",
+              r"\b(?:java\.util\.)?List\.copyOf\(": "opendoja.host.compat.Api19Collections.copyList(",
+              r"\b(?:java\.util\.)?Set\.copyOf\(": "opendoja.host.compat.Api19Collections.copySet(",
+              r"\b(?:java\.util\.)?Map\.of\(": "opendoja.host.compat.Api19Collections.mapOf(",
+              r"\b(?:java\.util\.)?Map\.copyOf\(": "opendoja.host.compat.Api19Collections.copyMap(",
           }
           changed = 0
           for base in (root / "opendoja/src/main/java", root / "app/src/main/java"):
@@ -786,7 +786,7 @@ jobs:
           for base in (root / "opendoja/src/main/java", root / "app/src/main/java"):
               for path in base.rglob("*.java"):
                   source = path.read_text(encoding="utf-8")
-                  if re.search(r"\\b(?:List\\.(?:of|copyOf)|Map\\.(?:of|copyOf)|Set\\.copyOf)\\(", source):
+                  if re.search(r"\b(?:List\.(?:of|copyOf)|Map\.(?:of|copyOf)|Set\.copyOf)\(", source):
                       remaining.append(str(path))
           if remaining:
               raise SystemExit("Java 9 collection factory calls remain: " + ", ".join(remaining))
