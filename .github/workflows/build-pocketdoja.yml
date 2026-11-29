@@ -388,44 +388,46 @@ jobs:
           python3 - "$SOURCE_ROOT/app/src/main/java/opendoja/android/EntryActivity.java" <<'PY'
           from pathlib import Path
           import sys
+
           path = Path(sys.argv[1])
           source = path.read_text(encoding="utf-8")
 
-          # Install the uncaught-exception handler before any API-specific/runtime
-          # initialization. Previously it was installed after OpenDoJaPaths setup,
-          # leaving the earliest game-launch failures without a saved TXT trace.
-          early = """        super.onCreate(savedInstanceState);
-                  installCrashGuard(this);
-                  HomeActivity.logSession(this, "GAME_ACTIVITY_CRASH_GUARD_READY", null);
-          """
+          # Install crash capture before any game Activity initialization.
           if "GAME_ACTIVITY_CRASH_GUARD_READY" not in source:
-              if source.count("        super.onCreate(savedInstanceState);") != 1:
+              old = "        super.onCreate(savedInstanceState);"
+              if source.count(old) != 1:
                   raise SystemExit("EntryActivity onCreate insertion point is not unique")
-              source = source.replace("        super.onCreate(savedInstanceState);", early.rstrip(), 1)
+              new = old + '''
+                  installCrashGuard(this);
+                  HomeActivity.logSession(this, "GAME_ACTIVITY_CRASH_GUARD_READY", null);'''
+              source = source.replace(old, new, 1)
 
-          # Mark the completion of the vibration and host-path initialization so
-          # the next real-device TXT log identifies the exact startup boundary.
-          vibration = """        } catch (Throwable ignored) {
-                  }
-                  DoJaRuntime.setGlobalShutdownCallback"""
+          # Record the boundary immediately after vibration initialization.
           if "GAME_ACTIVITY_VIBRATION_INIT_DONE" not in source:
-              import re
-              pattern = re.compile(r'(        try \\{\\n            opendoja\\.host\\.device\\.DoJaVibrationSupport\\.initialize\\(getApplicationContext\\(\\)\\);\\n        \\} catch \\(Throwable ignored\\) \\{\\n        \\}\\n)(        DoJaRuntime\\.setGlobalShutdownCallback)')
-              source, count = pattern.subn(r'\\1        HomeActivity.logSession(this, "GAME_ACTIVITY_VIBRATION_INIT_DONE", null);\\n\\2', source, count=1)
-              if count != 1:
+              old = '''        try {
+                      opendoja.host.device.DoJaVibrationSupport.initialize(getApplicationContext());
+                  } catch (Throwable ignored) {
+                  }
+                  DoJaRuntime.setGlobalShutdownCallback'''
+              if source.count(old) != 1:
                   raise SystemExit("Vibration initialization boundary not found uniquely")
+              new = '''        try {
+                      opendoja.host.device.DoJaVibrationSupport.initialize(getApplicationContext());
+                  } catch (Throwable ignored) {
+                  }
+                  HomeActivity.logSession(this, "GAME_ACTIVITY_VIBRATION_INIT_DONE", null);
+                  DoJaRuntime.setGlobalShutdownCallback'''
+              source = source.replace(old, new, 1)
 
-          host_path = """        opendoja.host.OpenDoJaPaths.setHostDataRoot(java.nio.file.Paths.get(getFilesDir().getAbsolutePath()).resolve(".opendoja"));
-                  installCrashGuard(this);"""
+          # Move the old late guard away and record host-path initialization.
+          old = '''        opendoja.host.OpenDoJaPaths.setHostDataRoot(java.nio.file.Paths.get(getFilesDir().getAbsolutePath()).resolve(".opendoja"));
+                  installCrashGuard(this);'''
           if "GAME_ACTIVITY_HOST_PATHS_READY" not in source:
-              if source.count(host_path) != 1:
+              if source.count(old) != 1:
                   raise SystemExit("Host-path initialization boundary not found uniquely")
-              source = source.replace(
-                  host_path,
-                  """        opendoja.host.OpenDoJaPaths.setHostDataRoot(java.nio.file.Paths.get(getFilesDir().getAbsolutePath()).resolve(".opendoja"));
-                  HomeActivity.logSession(this, "GAME_ACTIVITY_HOST_PATHS_READY", null);""",
-                  1
-              )
+              new = '''        opendoja.host.OpenDoJaPaths.setHostDataRoot(java.nio.file.Paths.get(getFilesDir().getAbsolutePath()).resolve(".opendoja"));
+                  HomeActivity.logSession(this, "GAME_ACTIVITY_HOST_PATHS_READY", null);'''
+              source = source.replace(old, new, 1)
 
           path.write_text(source, encoding="utf-8")
           for marker in ("GAME_ACTIVITY_CRASH_GUARD_READY",
