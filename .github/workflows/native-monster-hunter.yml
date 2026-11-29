@@ -31,7 +31,7 @@ jobs:
           gradle-version: "8.7"
       - uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-35 build-tools;35.0.0"
+          packages: "platforms;android-35 build-tools;35.0.0 platform-tools emulator system-images;android-19;default;x86"
       - name: Extract player mesh from original DoJa package
         run: |
           set -euo pipefail
@@ -45,6 +45,56 @@ jobs:
       - name: Build API 19 APK
         working-directory: native-android
         run: gradle --no-daemon assembleDebug
+      - name: Boot Android 4.4 API 19 emulator
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/build-tools/35.0.0:$PATH"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          AVDMANAGER="$(find "$SDK/cmdline-tools" -type f -name avdmanager | sort -V | tail -1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --install "system-images;android-19;default;x86"
+          echo "no" | "$AVDMANAGER" create avd -n mhi-api19 -k "system-images;android-19;default;x86" -d "Nexus One" --force
+          "$SDK/emulator/emulator" -avd mhi-api19 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 1536 -cores 2 -no-snapshot -wipe-data -accel off > mhi-asset-report/emulator.log 2>&1 &
+          echo $! > mhi-asset-report/emulator.pid
+          booted=0
+          for n in $(seq 1 180); do
+            if adb get-state >/dev/null 2>&1 && [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then booted=1; break; fi
+            sleep 5
+          done
+          if [ "$booted" != 1 ]; then
+            adb devices -l > mhi-asset-report/adb-devices.txt 2>&1 || true
+            tail -200 mhi-asset-report/emulator.log || true
+            exit 1
+          fi
+      - name: Install and launch native model preview on API 19
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          APK="native-android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          adb install -r "$APK"
+          BADGING="$(aapt dump badging "$APK")"
+          PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)"
+          ACTIVITY="$(printf '%s\n' "$BADGING" | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" | head -1)"
+          test "$PACKAGE" = "com.yanza.monsterhunter"
+          test -n "$ACTIVITY"
+          adb shell am start -W -n "$PACKAGE/$ACTIVITY"
+          sleep 12
+          adb shell dumpsys activity activities > mhi-asset-report/activity-api19.txt
+          adb logcat -d -v threadtime > mhi-asset-report/logcat-api19.txt
+          if grep -Eqi 'FATAL EXCEPTION|Fatal signal|Process: com\.yanza\.monsterhunter' mhi-asset-report/logcat-api19.txt; then
+            echo "::error::Native preview crashed on API 19."
+            exit 1
+          fi
+          if ! grep -Eqi 'mResumedActivity:.*com\.yanza\.monsterhunter|topResumedActivity=.*com\.yanza\.monsterhunter' mhi-asset-report/activity-api19.txt; then
+            echo "::error::Native preview did not remain foreground on API 19."
+            exit 1
+          fi
+          adb shell screencap -p /sdcard/mhi-preview.png
+          adb pull /sdcard/mhi-preview.png mhi-asset-report/native-preview-api19.png
+          echo "Native preview installed and remained foreground on Android 4.4 API 19."
       - name: Publish native preview APK
         uses: actions/upload-artifact@v4
         with:
