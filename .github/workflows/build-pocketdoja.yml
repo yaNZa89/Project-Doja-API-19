@@ -342,10 +342,25 @@ jobs:
             if [[ "$has_desugared_lib" -eq 0 ]]; then
               args+=(--desugared-lib "$config")
             fi
-            # build-api19-manual.sh already extracts this JAR into
-            # build-manual/desugar-classes and passes that directory to L8.
-            # Adding the source JAR again duplicates every class in L8.
-            echo "::notice::L8 uses extracted NIO classes; source JAR is not added twice."
+            # The extraction in build-api19-manual.sh omits the wrapper/adapter
+            # classes required by the NIO default provider rewrite. Without these,
+            # D8 emits references to j$.adapter.HybridFileSystemProvider but no
+            # class definition, causing NoClassDefFoundError on Android 4.4.
+            adapter_root="$SOURCE_ROOT/build-manual/desugar-classes"
+            mkdir -p "$adapter_root"
+            unzip -oq "$nio_lib" 'wrapper/adapter/*.class' -d "$adapter_root"
+            mapfile -t adapter_classes < <(find "$adapter_root/wrapper/adapter" -type f -name '*.class' | sort)
+            if [[ "${#adapter_classes[@]}" -eq 0 ]]; then
+              echo "::error::NIO wrapper/adapter classes were not found in $nio_lib"
+              exit 1
+            fi
+            local_provider="$adapter_root/wrapper/adapter/HybridFileSystemProvider.class"
+            if [[ ! -s "$local_provider" ]]; then
+              echo "::error::HybridFileSystemProvider adapter class is missing after extraction."
+              exit 1
+            fi
+            args+=("${adapter_classes[@]}")
+            echo "::notice::Added ${#adapter_classes[@]} NIO wrapper/adapter classes to L8."
             echo "::notice::L8 args: $(printf '%q ' "${args[@]}")"
           fi
 
@@ -994,6 +1009,51 @@ jobs:
           fi
           echo "APK produced: $APK"
           ls -lh "$APK"
+
+          # Verify actual DEX class definitions, not merely references or strings.
+          python3 - "$APK" <<'PY'
+          import struct, sys, zipfile
+
+          apk = sys.argv[1]
+          wanted = "Lj$/adapter/HybridFileSystemProvider;"
+          found = set()
+
+          def uleb(data, offset):
+              value = shift = 0
+              while True:
+                  byte = data[offset]
+                  offset += 1
+                  value |= (byte & 0x7f) << shift
+                  if not byte & 0x80:
+                      return value, offset
+                  shift += 7
+
+          with zipfile.ZipFile(apk) as archive:
+              dex_names = sorted(n for n in archive.namelist()
+                                 if n == "classes.dex" or
+                                 (n.startswith("classes") and n.endswith(".dex")))
+              for dex_name in dex_names:
+                  data = archive.read(dex_name)
+                  read_u32 = lambda offset: struct.unpack_from("<I", data, offset)[0]
+                  string_count, string_offset = read_u32(56), read_u32(60)
+                  type_count, type_offset = read_u32(64), read_u32(68)
+                  class_count, class_offset = read_u32(96), read_u32(100)
+                  strings = []
+                  for index in range(string_count):
+                      item_offset = read_u32(string_offset + index * 4)
+                      _, cursor = uleb(data, item_offset)
+                      end = data.index(b"\\0", cursor)
+                      strings.append(data[cursor:end].decode("utf-8", "replace"))
+                  types = [strings[read_u32(type_offset + i * 4)]
+                           for i in range(type_count)]
+                  for index in range(class_count):
+                      class_index = read_u32(class_offset + index * 32)
+                      found.add(types[class_index])
+
+          if wanted not in found:
+              raise SystemExit("APK DEX verification failed: HybridFileSystemProvider class definition is absent")
+          print("APK DEX verification PASS: j$.adapter.HybridFileSystemProvider is defined.")
+          PY
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
