@@ -247,7 +247,6 @@ jobs:
             env | grep -E 'ANDROID_(HOME|SDK_ROOT)' || true
             exit 1
           fi
-
           SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -1)"
           if [ -z "$SDKMANAGER" ]; then
             echo "::error::sdkmanager was not found under $SDK/cmdline-tools."
@@ -497,8 +496,7 @@ jobs:
                               downloadsPocketDoJa,
                               getExternalFilesDir("diagnostics"),
                               new java.io.File(getFilesDir(), "diagnostics")
-                      };
-                      for (java.io.File folder : roots) {
+                      };                      for (java.io.File folder : roots) {
                           if (folder == null) continue;
                           java.io.File[] files = folder.listFiles();
                           if (files == null) continue;
@@ -747,8 +745,7 @@ jobs:
               "        super.onCreate(savedInstanceState);" + chr(10) + "        installPocketDoJaCrashReportHandler(this);"
           )
           replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              "ImportResult r = importJamFolder(treeUri, folder.documentId);",
+              "app/src/main/java/opendoja/android/HomeActivity.java",              "ImportResult r = importJamFolder(treeUri, folder.documentId);",
               """ImportResult r;
                   try {
                       r = importJamFolder(treeUri, folder.documentId);
@@ -998,7 +995,6 @@ jobs:
           path.write_text(source, encoding="utf-8")
           print("Added six launch-stage diagnostic checkpoints to EntryActivity.")
           PY
-
           # Write the upstream NIO adapter sources separately; the L8 wrapper
           # compiles them with the extracted NIO classes immediately before L8.
           python3 - "$SOURCE_ROOT/.build-deps/nio-adapter-src/java/adapter" <<'PY'
@@ -1103,7 +1099,12 @@ jobs:
           import struct, sys, zipfile
 
           apk = sys.argv[1]
-          wanted = "Lj$/adapter/HybridFileSystemProvider;"
+          wanted = {
+              "Lj$/adapter/HybridFileSystemProvider;",
+              "Lj$/adapter/HybridFileTypeDetector;",
+              "Lj$/nio/file/FileSystems;",
+              "Lj$/nio/file/Paths;",
+          }
           found = set()
 
           def uleb(data, offset):
@@ -1130,7 +1131,7 @@ jobs:
                   for index in range(string_count):
                       item_offset = read_u32(string_offset + index * 4)
                       _, cursor = uleb(data, item_offset)
-                      end = data.index(b"\\0", cursor)
+                      end = data.find(bytes((0,)), cursor)
                       strings.append(data[cursor:end].decode("utf-8", "replace"))
                   types = [strings[read_u32(type_offset + i * 4)]
                            for i in range(type_count)]
@@ -1138,9 +1139,10 @@ jobs:
                       class_index = read_u32(class_offset + index * 32)
                       found.add(types[class_index])
 
-          if wanted not in found:
-              raise SystemExit("APK DEX verification failed: HybridFileSystemProvider class definition is absent")
-          print("APK DEX verification PASS: j$.adapter.HybridFileSystemProvider is defined.")
+          missing = wanted - found
+          if missing:
+              raise SystemExit("APK DEX verification failed; missing definitions: " + ", ".join(sorted(missing)))
+          print("APK DEX verification PASS: both j$.adapter classes and NIO FileSystems/Paths are defined.")
           PY
 
       - name: Upload APK
