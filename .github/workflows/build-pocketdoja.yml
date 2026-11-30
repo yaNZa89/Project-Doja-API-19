@@ -1116,6 +1116,32 @@ jobs:
           print(f"API 19 collection compatibility patch applied: {changed} call sites; helper={helper}")
           PY
 
+      - name: Fix API 19 ZipInputStream Charset constructor in JarInflater
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT" <<'PY'
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1])
+          candidates = list(root.glob("**/com/nttdocomo/util/JarInflater.java"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected exactly one JarInflater.java, found {len(candidates)}")
+          path = candidates[0]
+          source = path.read_text(encoding="utf-8")
+          old = "new ZipInputStream(new ByteArrayInputStream(data), DoJaEncoding.defaultCharset())"
+          new = "new ZipInputStream(new ByteArrayInputStream(data))"
+          if source.count(old) == 1:
+              source = source.replace(old, new, 1)
+              path.write_text(source, encoding="utf-8")
+              print("Replaced API-24 ZipInputStream(InputStream, Charset) with API-1 ZipInputStream(InputStream).")
+          elif source.count(new) == 1:
+              print("JarInflater already uses the API-19-compatible ZipInputStream constructor.")
+          else:
+              raise SystemExit("JarInflater constructor did not match expected source; refusing an uncertain patch.")
+          if "new ZipInputStream(new ByteArrayInputStream(data), DoJaEncoding.defaultCharset())" in path.read_text(encoding="utf-8"):
+              raise SystemExit("API-incompatible ZipInputStream Charset overload remains in JarInflater.")
+          PY
       - name: Build Android 4.4 API 19 debug APK
         shell: bash
         run: |
