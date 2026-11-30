@@ -105,5 +105,23 @@ helper = """    private int beginCpuVertexCache(int maxIndex) {
 if "private int beginCpuVertexCache(int maxIndex)" not in source:
     replace_once(helper_anchor, helper + helper_anchor, "CPU color helper insertion")
 
+# Make the existing renderer counters visible in ordinary logcat on API 19.
+# They separate CPU skinning, native draws, bitmap seeding and GPU readback costs.
+stats_start = """        if (OpenDoJaLog.isDebugEnabled()) {
+            double seconds = windowNanos / 1_000_000_000.0;"""
+stats_new = """        double seconds = windowNanos / 1_000_000_000.0;"""
+if source.count(stats_start) != 1:
+    raise SystemExit("Could not uniquely locate guarded GLES stats block")
+source = source.replace(stats_start, stats_new, 1)
+stats_end = """        }
+        statWindowStartNanos = now;"""
+if source.count(stats_end) != 1:
+    raise SystemExit("Could not uniquely locate end of GLES stats block")
+source = source.replace(stats_end, "        statWindowStartNanos = now;", 1)
+if source.count("OpenDoJaLog.debug(AndroidOglHardwareBackend.class, String.format(") != 1:
+    raise SystemExit("Could not uniquely locate GLES stats logger")
+source = source.replace(
+    "OpenDoJaLog.debug(AndroidOglHardwareBackend.class, String.format(",
+    "OpenDoJaLog.info(AndroidOglHardwareBackend.class, String.format(", 1)
 path.write_text(source, encoding="utf-8")
-print("Added indexed-vertex reuse in CPU skinning; repeated vertex transforms are now reused within each indexed draw.")
+print("Added indexed-vertex reuse and enabled 2-second GLES performance counters in ordinary logcat.")
