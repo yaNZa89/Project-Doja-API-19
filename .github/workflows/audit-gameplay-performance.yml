@@ -1,0 +1,76 @@
+name: Audit PocketDoJa gameplay performance (API 19)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Extract source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          zips=( *.zip )
+          if [ "${#zips[@]}" -ne 1 ]; then
+            echo "::error::Expected one source ZIP, found ${#zips[@]}"
+            exit 1
+          fi
+          mkdir source
+          unzip -q "${zips[0]}" -d source
+          SRC="$(find source -type f -path '*/tools/build-api19-manual.sh' -print -quit)"
+          test -n "$SRC"
+          echo "SOURCE_ROOT=${SRC%/tools/build-api19-manual.sh}" >> "$GITHUB_ENV"
+      - name: Audit audio, rendering, scheduling and game launch paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT" <<'PY'
+          from pathlib import Path
+          import re, sys
+          root = Path(sys.argv[1])
+          files = list(root.rglob("*.java")) + list(root.rglob("*.kt"))
+          groups = {
+            "AUDIO APIs and codecs": r"MediaPlayer|SoundPool|AudioTrack|AudioManager|javax\\.microedition\\.media|Manager\\.createPlayer|PlayerListener|VolumeControl|Audio\\.|MFI|MA3|\\.mld|\\.wav|\\.mp3|\\.mid|\\.midi",
+            "RENDERING and frame pacing": r"Canvas|SurfaceView|SurfaceHolder|Choreographer|onDraw|paint\\(|drawImage|drawRGB|flushGraphics|repaint|postInvalidate|BitmapFactory|createBitmap|lockCanvas|unlockCanvasAndPost|vsync|frameRate|FPS",
+            "THREADS and timing": r"Thread\\(|new Thread|Executor|HandlerThread|ScheduledExecutor|sleep\\(|wait\\(|notify|join\\(|System\\.currentTimeMillis|nanoTime|TimerTask|postDelayed",
+            "DEX and class loading": r"com\\.android\\.dx|DexClassLoader|DexFile|runDx|processAllFiles|dexFor|rewritten\\.jar"
+          }
+          out = []
+          out.append("# PocketDoJa API 19 gameplay performance source audit")
+          out.append("")
+          out.append(f"- Source root: {root}")
+          out.append(f"- Java/Kotlin source files: {len(files)}")
+          out.append("- Read-only audit: no source files modified and no game assets removed.")
+          for title, pattern in groups.items():
+            rx = re.compile(pattern, re.I)
+            hits = []
+            for p in files:
+              try: lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+              except OSError: continue
+              for n, line in enumerate(lines, 1):
+                if rx.search(line):
+                  hits.append((p.relative_to(root).as_posix(), n, line.strip()))
+            out += ["", f"## {title}", f"Matches: {len(hits)}"]
+            for name, n, line in hits[:160]:
+              out.append(f"- {name}:{n} — {line[:260]}")
+            if len(hits) > 160: out.append(f"- … {len(hits)-160} further matches omitted")
+          out += ["", "## Source inventory"]
+          for p in sorted(files):
+            rel = p.relative_to(root).as_posix()
+            if any(k in rel.lower() for k in ("audio", "sound", "media", "game", "canvas", "render", "launcher", "activity")):
+              out.append(f"- {rel}")
+          Path("pocketdoja-performance-audit.md").write_text("\\n".join(out)+"\\n", encoding="utf-8")
+          print("\\n".join(out[:80]))
+          PY
+      - name: Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketdoja-performance-audit
+          path: pocketdoja-performance-audit.md
+          if-no-files-found: error
+          retention-days: 14
