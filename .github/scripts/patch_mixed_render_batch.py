@@ -12,7 +12,7 @@ def replace_once(old: str, new: str, label: str) -> None:
     source = source.replace(old, new, 1)
 
 field_anchor = "    private final OglHardwareBackend hardware = OglHardwareBackend.create(this);\n"
-field_new = field_anchor + "    // After one unsupported hardware draw, keep the rest of this drawing batch\n    // on the software path to avoid repeated GPU readback / bitmap upload ping-pong.\n    private boolean hardwareSoftwareFallbackLatchedForBatch;\n"
+field_new = field_anchor + "    // Latch software rendering only after repeated hardware fallbacks in one batch.\n    private boolean hardwareSoftwareFallbackSeenForBatch;\n    private boolean hardwareSoftwareFallbackLatchedForBatch;\n"
 if "hardwareSoftwareFallbackLatchedForBatch" not in source:
     replace_once(field_anchor, field_new, "hardware batch fallback field")
 
