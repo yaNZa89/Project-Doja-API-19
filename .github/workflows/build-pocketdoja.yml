@@ -1189,23 +1189,23 @@ jobs:
         }"""
           helper_marker = "    private int lineWidth(String line) {"
           helper = """    /** API-19-compatible Unicode code-point iteration (preserves surrogate pairs). */
-    private static int[] codePointsOf(String value) {
-        int count = 0;
-        for (int index = 0; index < value.length();) {
-            int codePoint = value.codePointAt(index);
-            index += Character.charCount(codePoint);
-            count++;
-        }
-        int[] result = new int[count];
-        int output = 0;
-        for (int index = 0; index < value.length();) {
-            int codePoint = value.codePointAt(index);
-            result[output++] = codePoint;
-            index += Character.charCount(codePoint);
-        }
-        return result;
-    }
-
+              private static int[] codePointsOf(String value) {
+                  int count = 0;
+                  for (int index = 0; index < value.length();) {
+                      int codePoint = value.codePointAt(index);
+                      index += Character.charCount(codePoint);
+                      count++;
+                  }
+                  int[] result = new int[count];
+                  int output = 0;
+                  for (int index = 0; index < value.length();) {
+                      int codePoint = value.codePointAt(index);
+                      result[output++] = codePoint;
+                      index += Character.charCount(codePoint);
+                  }
+                  return result;
+              }
+          
 """
           if source.count(render_old) != 1:
               raise SystemExit(f"Expected one render codePoints call, found {source.count(render_old)}")
