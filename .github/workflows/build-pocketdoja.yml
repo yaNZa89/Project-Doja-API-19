@@ -1716,6 +1716,20 @@ jobs:
           print("APK DEX verification PASS: NIO adapters and FileSystems/Paths are defined.")
           PY
 
+      - name: Inspect API 19 JarInflater constructor compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t candidates < <(find "$SOURCE_ROOT" -type f -path '*/com/nttdocomo/util/JarInflater.java' -print)
+          if [[ "${#candidates[@]}" -ne 1 ]]; then
+            echo "::error::Expected one JarInflater.java source; found ${#candidates[@]}"
+            printf '%s\n' "${candidates[@]}"
+            exit 1
+          fi
+          echo "=== JarInflater.java: constructor and imports ==="
+          grep -n -B12 -A28 -E 'JarInflater\(|ZipInputStream|Charset|StandardCharsets' "${candidates[0]}" || true
+          echo "=== Complete JarInflater.java ==="
+          cat "${candidates[0]}"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -1744,6 +1758,7 @@ jobs:
             source/**/opendoja/src/main/java/opendoja/host/JamGameJarLocator.java
             source/**/opendoja/src/main/java/opendoja/host/JamGameClassLoaderFactory.java
             source/**/opendoja/src/main/java/opendoja/host/DoJaRuntime.java
+            source/**/opendoja/src/main/java/com/nttdocomo/util/JarInflater.java
           if-no-files-found: warn
           retention-days: 14
           
