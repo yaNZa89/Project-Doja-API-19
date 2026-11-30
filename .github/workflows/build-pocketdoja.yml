@@ -1726,27 +1726,36 @@ jobs:
           import sys
           path = Path(sys.argv[1])
           source = path.read_text(encoding="utf-8")
-          old_buffer = """    private static final int BUFFER_FRAMES = normalizeBufferFrames(
-                  opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_BUFFER_FRAMES),
-                  SYNTH_PROFILE.defaultBufferFrames);
-          private static final int LINE_BUFFER_FRAMES =
-                  opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES * 4);"""
-          new_buffer = """    private static final int CONFIGURED_BUFFER_FRAMES =
-                  opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_BUFFER_FRAMES);
-          private static final int BUFFER_FRAMES = normalizeBufferFrames(
-                  android.os.Build.VERSION.SDK_INT <= 22
-                          ? Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)
-                          : CONFIGURED_BUFFER_FRAMES,
-                  SYNTH_PROFILE.defaultBufferFrames);
-          private static final int LINE_BUFFER_FRAMES = Math.max(
-                  opendoja.host.OpenDoJaLaunchArgs.getInt(
-                          opendoja.host.OpenDoJaLaunchArgs.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES * 4),
-                  BUFFER_FRAMES * 2);"""
-          if old_buffer in source:
-              source = source.replace(old_buffer, new_buffer, 1)
-          elif "CONFIGURED_BUFFER_FRAMES" not in source:
-              raise SystemExit("Could not uniquely locate MLD buffer declarations")
-          anchor = "                line = candidate;\n"
+          import re
+          pattern = re.compile(
+              r"    private static final int BUFFER_FRAMES = normalizeBufferFrames\\(\\s*"
+              r"opendoja\\.host\\.OpenDoJaLaunchArgs\\.getInt\\(opendoja\\.host\\.OpenDoJaLaunchArgs\\.MLD_BUFFER_FRAMES\\),\\s*"
+              r"SYNTH_PROFILE\\.defaultBufferFrames\\);\\s*"
+              r"private static final int LINE_BUFFER_FRAMES =\\s*"
+              r"opendoja\\.host\\.OpenDoJaLaunchArgs\\.getInt\\(opendoja\\.host\\.OpenDoJaLaunchArgs\\.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES \\* 4\\);",
+              re.MULTILINE)
+          new_buffer = (
+              "    private static final int CONFIGURED_BUFFER_FRAMES =\\n"
+              "            opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_BUFFER_FRAMES);\\n"
+              "    private static final int BUFFER_FRAMES = normalizeBufferFrames(\\n"
+              "            android.os.Build.VERSION.SDK_INT <= 22\\n"
+              "                    ? Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)\\n"
+              "                    : CONFIGURED_BUFFER_FRAMES,\\n"
+              "            SYNTH_PROFILE.defaultBufferFrames);\\n"
+              "    private static final int LINE_BUFFER_FRAMES = Math.max(\\n"
+              "            opendoja.host.OpenDoJaLaunchArgs.getInt(\\n"
+              "                    opendoja.host.OpenDoJaLaunchArgs.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES * 4),\\n"
+              "            BUFFER_FRAMES * 2);"
+          )
+          source, count = pattern.subn(lambda _: new_buffer, source, count=1)
+          if count == 0 and "CONFIGURED_BUFFER_FRAMES" not in source:
+              raise SystemExit("Could not locate MLD buffer declarations with whitespace-tolerant match")
+          if count == 1:
+              print("Applied API 19 MLD buffer declaration patch.")
+          elif "Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)" in source:
+              print("API 19 MLD buffer declaration patch already present.")
+          else:
+              raise SystemExit("MLD buffer declaration state is unexpected.")
           log = """                OpenDoJaLog.info(MLDPCMPlayer.class,
                           "audio engine config sdk=" + android.os.Build.VERSION.SDK_INT
                                   + " synth=" + SYNTH_PROFILE.id
