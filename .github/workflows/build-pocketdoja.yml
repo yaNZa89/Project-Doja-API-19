@@ -8,6 +8,7 @@ on:
       - "*.zip"
       - ".github/workflows/build-pocketdoja.yml"
       - ".github/workflows/emulator-api19.yml"
+      - ".github/scripts/patch_cpu_skinning.py"
 
 permissions:
   contents: read
