@@ -1142,6 +1142,28 @@ jobs:
           if "new ZipInputStream(new ByteArrayInputStream(data), DoJaEncoding.defaultCharset())" in path.read_text(encoding="utf-8"):
               raise SystemExit("API-incompatible ZipInputStream Charset overload remains in JarInflater.")
           PY
+      - name: Inspect API 19 BitmapFont codePoints compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT" <<'PY'
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1])
+          candidates = list(root.glob("**/_BitmapFont.java"))
+          print(f"Found _BitmapFont.java candidates: {len(candidates)}")
+          for path in candidates:
+              lines = path.read_text(encoding="utf-8").splitlines()
+              hits = [i for i, line in enumerate(lines) if "codePoints" in line]
+              print(f"=== {path} ===")
+              if not hits:
+                  print("No literal codePoints call in this source.")
+              for hit in hits:
+                  start, end = max(0, hit - 12), min(len(lines), hit + 13)
+                  for index in range(start, end):
+                      print(f"{index + 1}: {lines[index]}")
+          PY
+
       - name: Build Android 4.4 API 19 debug APK
         shell: bash
         run: |
