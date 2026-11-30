@@ -1,4 +1,5 @@
 name: Collect PocketDoJa performance source paths
+# Trigger focused source snapshot for API 19 renderer inspection.
 on:
   workflow_dispatch:
   push:
