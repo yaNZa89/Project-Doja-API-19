@@ -1732,7 +1732,7 @@ jobs:
           if scale not in surface:
               if surface.count(threshold) != 1:
                   raise SystemExit("Could not locate OGL render scale constants")
-              surface = surface.replace(threshold, threshold + "\\n" + scale, 1)
+              surface = surface.replace(threshold, threshold + "\n" + scale, 1)
           marker = "        if (targetWidth > 0 && targetWidth < surfaceWidth * OGL_DOWNSCALE_THRESHOLD) {"
           if "renderWidth = Math.min(renderWidth, Math.max(OGL_MIN_RENDER_SIZE" not in surface:
               if surface.count(marker) != 1:
@@ -1746,6 +1746,7 @@ jobs:
                           Math.round(surfaceHeight * OGL_API19_PERFORMANCE_SCALE)));
           """
               surface = surface.replace(marker, scale_code + marker, 1)
+          surface_path.write_text(surface, encoding="utf-8")
           # Emit the OGL frame-budget counters to normal diagnostics (every 2 seconds).
           backend_path = Path(sys.argv[2])
           backend = backend_path.read_text(encoding="utf-8")
