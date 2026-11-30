@@ -1164,6 +1164,64 @@ jobs:
                       print(f"{index + 1}: {lines[index]}")
           PY
 
+      - name: Fix API 19 String.codePoints calls in BitmapFont
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT" <<'PY'
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1])
+          candidates = list(root.glob("**/com/nttdocomo/ui/_BitmapFont.java"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected exactly one _BitmapFont.java, found {len(candidates)}")
+          path = candidates[0]
+          source = path.read_text(encoding="utf-8")
+          render_old = "            int[] codePoints = lines[lineIndex].codePoints().toArray();"
+          render_new = "            int[] codePoints = codePointsOf(lines[lineIndex]);"
+          width_old = """        for (int codePoint : line.codePoints().toArray()) {
+            width += advanceFor(codePoint, scale);
+        }"""
+          width_new = """        for (int index = 0; index < line.length();) {
+            int codePoint = line.codePointAt(index);
+            width += advanceFor(codePoint, scale);
+            index += Character.charCount(codePoint);
+        }"""
+          helper_marker = "    private int lineWidth(String line) {"
+          helper = """    /** API-19-compatible Unicode code-point iteration (preserves surrogate pairs). */
+    private static int[] codePointsOf(String value) {
+        int count = 0;
+        for (int index = 0; index < value.length();) {
+            int codePoint = value.codePointAt(index);
+            index += Character.charCount(codePoint);
+            count++;
+        }
+        int[] result = new int[count];
+        int output = 0;
+        for (int index = 0; index < value.length();) {
+            int codePoint = value.codePointAt(index);
+            result[output++] = codePoint;
+            index += Character.charCount(codePoint);
+        }
+        return result;
+    }
+
+"""
+          if source.count(render_old) != 1:
+              raise SystemExit(f"Expected one render codePoints call, found {source.count(render_old)}")
+          if source.count(width_old) != 1:
+              raise SystemExit(f"Expected one lineWidth codePoints loop, found {source.count(width_old)}")
+          if source.count(helper_marker) != 1:
+              raise SystemExit(f"Expected one lineWidth insertion marker, found {source.count(helper_marker)}")
+          source = source.replace(render_old, render_new, 1)
+          source = source.replace(width_old, width_new, 1)
+          source = source.replace(helper_marker, helper + helper_marker, 1)
+          if ".codePoints()" in source:
+              raise SystemExit("Unsupported String.codePoints() call remains in _BitmapFont.java")
+          path.write_text(source, encoding="utf-8")
+          print("Patched both String.codePoints() call sites with API-19-compatible codePointAt/charCount iteration.")
+          PY
+
       - name: Build Android 4.4 API 19 debug APK
         shell: bash
         run: |
