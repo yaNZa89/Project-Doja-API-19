@@ -89,49 +89,47 @@ jobs:
           )
 
           loop_anchor = """            if (vertexIndex < 0) {
-                          noteDrawFallback("cpu negative vertex index=" + vertexIndex + " i=" + i + " count=" + count);
-                          return false;
-                      }
-                      float x = owner.readArrayComponent(ogl.vertexPointer, vertexIndex, 0);"""
+                noteDrawFallback("cpu negative vertex index=" + vertexIndex + " i=" + i + " count=" + count);
+                return false;
+            }
+            float x = owner.readArrayComponent(ogl.vertexPointer, vertexIndex, 0);"""
           loop_replacement = """            if (vertexIndex < 0) {
-                          noteDrawFallback("cpu negative vertex index=" + vertexIndex + " i=" + i + " count=" + count);
-                          return false;
-                      }
-                      if (cacheEpoch != 0 && vertexIndex < cpuVertexCacheStamp.length
-                              && cpuVertexCacheStamp[vertexIndex] == cacheEpoch) {
-                          int cachedSlot = cpuVertexCacheSlot[vertexIndex];
-                          System.arraycopy(cpuPositions, cachedSlot * 3, cpuPositions, i * 3, 3);
-                          System.arraycopy(cpuColors, cachedSlot * 4, cpuColors, i * 4, 4);
-                          for (int unit = 0; unit < UNIT_COUNT; unit++) {
-                              if (unitHasTexCoords[unit]) {
-                                  System.arraycopy(cpuTexCoords[unit], cachedSlot * 4,
-                                          cpuTexCoords[unit], i * 4, 4);
-                              }
-                          }
-                          continue;
-                      }
-                      float x = owner.readArrayComponent(ogl.vertexPointer, vertexIndex, 0);"""
+                noteDrawFallback("cpu negative vertex index=" + vertexIndex + " i=" + i + " count=" + count);
+                return false;
+            }
+            if (cacheEpoch != 0 && vertexIndex < cpuVertexCacheStamp.length
+                    && cpuVertexCacheStamp[vertexIndex] == cacheEpoch) {
+                int cachedSlot = cpuVertexCacheSlot[vertexIndex];
+                System.arraycopy(cpuPositions, cachedSlot * 3, cpuPositions, i * 3, 3);
+                System.arraycopy(cpuColors, cachedSlot * 4, cpuColors, i * 4, 4);
+                for (int unit = 0; unit < UNIT_COUNT; unit++) {
+                    if (unitHasTexCoords[unit]) {
+                        System.arraycopy(cpuTexCoords[unit], cachedSlot * 4,
+                                cpuTexCoords[unit], i * 4, 4);
+                    }
+                }
+                continue;
+            }
+            float x = owner.readArrayComponent(ogl.vertexPointer, vertexIndex, 0);"""
           if "cpuVertexCacheStamp[vertexIndex] == cacheEpoch" not in source:
               if source.count(loop_anchor) != 1:
                   raise SystemExit("Could not locate CPU skinning vertex loop")
               source = source.replace(loop_anchor, loop_replacement, 1)
 
           store_anchor = """                cpuTexCoords[unit][texOffset + 3] = q;
-                          }
-                      }
-                  }
+            }
+        }
 
-                  cpuPositionScratch.putFloats(cpuPositions, 0, vertexCount * 3);"""
+        cpuPositionScratch.putFloats(cpuPositions, 0, vertexCount * 3);"""
           store_replacement = """                cpuTexCoords[unit][texOffset + 3] = q;
-                          }
-                      }
-                      if (cacheEpoch != 0) {
-                          cpuVertexCacheStamp[vertexIndex] = cacheEpoch;
-                          cpuVertexCacheSlot[vertexIndex] = i;
-                      }
-                  }
+            }
+            if (cacheEpoch != 0) {
+                cpuVertexCacheStamp[vertexIndex] = cacheEpoch;
+                cpuVertexCacheSlot[vertexIndex] = i;
+            }
+        }
 
-                  cpuPositionScratch.putFloats(cpuPositions, 0, vertexCount * 3);"""
+        cpuPositionScratch.putFloats(cpuPositions, 0, vertexCount * 3);"""
           if "cpuVertexCacheSlot[vertexIndex] = i;" not in source:
               if source.count(store_anchor) != 1:
                   raise SystemExit("Could not locate end of CPU vertex processing loop")
