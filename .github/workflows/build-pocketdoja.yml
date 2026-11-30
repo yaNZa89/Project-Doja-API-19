@@ -1774,7 +1774,8 @@ jobs:
           old = "com.shibesan.pocketdoja"
           new = "com.shibesan.pocketdoja.perftest"
           changed = []
-          targets = list(root.rglob("AndroidManifest.xml")) + list(root.rglob("*.gradle")) + list(root.rglob("*.gradle.kts"))
+          targets = (list(root.rglob("AndroidManifest.xml")) + list(root.rglob("*.gradle")) +
+          list(root.rglob("*.gradle.kts")) + list(root.rglob("*.sh")))
           for path in targets:
               source = path.read_text(encoding="utf-8")
               if old in source:
@@ -1803,6 +1804,20 @@ jobs:
           fi
           echo "APK produced: $APK"
           ls -lh "$APK"
+          # Verify the compiled binary manifest, not only editable source XML.
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt -perm -u+x | sort -V | tail -1)"
+          if [ -z "$AAPT" ]; then
+            echo "::error::Android aapt tool not found; cannot verify APK package identity."
+            exit 1
+          fi
+          ACTUAL_PACKAGE="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)"
+          echo "Compiled APK application ID: $ACTUAL_PACKAGE"
+          if [ "$ACTUAL_PACKAGE" != "com.shibesan.pocketdoja.perftest" ]; then
+            echo "::error::Unsafe APK package ID '$ACTUAL_PACKAGE'; expected isolated test ID com.shibesan.pocketdoja.perftest. Refusing to upload."
+            exit 1
+          fi
+          echo "Isolated package identity verification PASS."
+
 
           # Assert every Java classpath resource survived final APK assembly.
           python3 - "$SOURCE_ROOT" "$APK" <<'PY'
