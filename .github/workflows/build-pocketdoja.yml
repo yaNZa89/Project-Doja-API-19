@@ -1019,697 +1019,11 @@ jobs:
                   source = path.read_text(encoding="utf-8")
                   updated = source
                   for pattern, replacement in replacements.items():
-                      updated, count = re.subn(pattern, replacement, updated)
-                      changed += count
-                  if updated != source:
-                      path.write_text(updated, encoding="utf-8")
-
-          remaining = []
-          for base in (root / "opendoja/src/main/java", root / "app/src/main/java"):
-              for path in base.rglob("*.java"):
-                  source = path.read_text(encoding="utf-8")
-                  if re.search(r"\b(?:List\.(?:of|copyOf)|Map\.(?:of|copyOf)|Set\.copyOf)\(", source):
-                      remaining.append(str(path))
-          if remaining:
-              raise SystemExit("Java 9 collection factory calls remain: " + ", ".join(remaining))
-          gzip_source = root / "opendoja/src/main/java/com/nttdocomo/opt/ui/j3d2/C3DData.java"
-          gzip_text = gzip_source.read_text(encoding="utf-8")
-          transfer_call = "                gzip.transferTo(out);"
-          manual_copy = """                byte[] buffer = new byte[8192];
-                          int count;
-                          while ((count = gzip.read(buffer)) != -1) {
-                              out.write(buffer, 0, count);
-                          }"""
-          if transfer_call in gzip_text:
-              if gzip_text.count(transfer_call) != 1:
-                  raise SystemExit("Unexpected number of InputStream.transferTo calls in C3DData")
-              gzip_source.write_text(gzip_text.replace(transfer_call, manual_copy, 1), encoding="utf-8")
-          elif "gzip.transferTo(out)" in gzip_text:
-              raise SystemExit("Unexpected formatting for API 9 InputStream.transferTo call")
-          print("Replaced InputStream.transferTo with API 19-compatible buffered copy.")
-
-          math_helper = root / "opendoja/src/main/java/opendoja/compat/lang/MathCompat.java"
-          math_helper.parent.mkdir(parents=True, exist_ok=True)
-          math_helper.write_text("""package opendoja.compat.lang;
-
-          /** Overflow-checking multiplication implemented for Android API 19. */
-          public final class MathCompat {
-              private MathCompat() {}
-
-              public static int multiplyExact(int left, int right) {
-                  long result = (long) left * (long) right;
-                  if (result < Integer.MIN_VALUE || result > Integer.MAX_VALUE) {
-                      throw new ArithmeticException("integer overflow");
-                  }
-                  return (int) result;
-              }
-
-              public static long multiplyExact(long left, long right) {
-                  long result = left * right;
-                  if ((left == -1L && right == Long.MIN_VALUE)\n                          || (left != 0L && result / left != right)) {
-                      throw new ArithmeticException("long overflow");
-                  }
-                  return result;
-              }
-          }
-          """, encoding="utf-8")
-          math_replacements = {
-              "java.lang.Math.multiplyExact(value, (long) multiplier)": "opendoja.compat.lang.MathCompat.multiplyExact(value, (long) multiplier)",
-              "Math.multiplyExact(width, height)": "opendoja.compat.lang.MathCompat.multiplyExact(width, height)",
-          }
-          for relative, old in (
-              ("opendoja/src/main/java/com/nttdocomo/device/IrRemoteControl.java", "java.lang.Math.multiplyExact(value, (long) multiplier)"),
-              ("opendoja/src/main/java/com/nttdocomo/ui/Graphics.java", "Math.multiplyExact(width, height)"),
-          ):
-              path = root / relative
-              source = path.read_text(encoding="utf-8")
-              replacement = math_replacements[old]
-              if old in source:
-                  if source.count(old) != 1:
-                      raise SystemExit(f"Unexpected multiplyExact call count in {relative}")
-                  path.write_text(source.replace(old, replacement, 1), encoding="utf-8")
-              elif replacement not in source:
-                  raise SystemExit(f"Could not locate API 24 multiplyExact call in {relative}")
-          print("Replaced both Math.multiplyExact calls with API 19-safe overflow checks.")
-
-          bridge_source = root / "opendoja/src/main/java/opendoja/host/JamNamedModuleResourceBridge.java"
-          bridge_text = bridge_source.read_text(encoding="utf-8")
-          modern_encode = 'URLEncoder.encode(parts[i], StandardCharsets.UTF_8)'
-          legacy_encode = 'URLEncoder.encode(parts[i], "UTF-8")'
-          if modern_encode in bridge_text:
-              if bridge_text.count(modern_encode) != 1:
-                  raise SystemExit("Unexpected number of Charset-based URLEncoder calls")
-              bridge_text = bridge_text.replace(
-                  'encoded.append(' + modern_encode + '.replace("+", "%20"));',
-                  'try {\n                    encoded.append(' + legacy_encode + '.replace("+", "%20"));\n'
-                  + '                } catch (java.io.UnsupportedEncodingException impossible) {\n'
-                  + '                    throw new AssertionError(impossible);\n                }',
-                  1
-              )
-              bridge_source.write_text(bridge_text, encoding="utf-8")
-          elif legacy_encode not in bridge_text:
-              raise SystemExit("Could not locate URLEncoder Charset overload for API19 replacement")
-          print("Replaced URLEncoder Charset overload with API 19 String-charset overload.")
-
-
-
-          print(f"API 19 collection compatibility patch applied: {changed} call sites; helper={helper}")
-          PY
-
-      - name: Fix API 19 ZipInputStream Charset constructor in JarInflater
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - "$SOURCE_ROOT" <<'PY'
-          from pathlib import Path
-          import sys
-          root = Path(sys.argv[1])
-          candidates = list(root.glob("**/com/nttdocomo/util/JarInflater.java"))
-          if len(candidates) != 1:
-              raise SystemExit(f"Expected exactly one JarInflater.java, found {len(candidates)}")
-          path = candidates[0]
-          source = path.read_text(encoding="utf-8")
-          old = "new ZipInputStream(new ByteArrayInputStream(data), DoJaEncoding.defaultCharset())"
-          new = "new ZipInputStream(new ByteArrayInputStream(data))"
-          if source.count(old) == 1:
-              source = source.replace(old, new, 1)
-              path.write_text(source, encoding="utf-8")
-              print("Replaced API-24 ZipInputStream(InputStream, Charset) with API-1 ZipInputStream(InputStream).")
-          elif source.count(new) == 1:
-              print("JarInflater already uses the API-19-compatible ZipInputStream constructor.")
-          else:
-              raise SystemExit("JarInflater constructor did not match expected source; refusing an uncertain patch.")
-          if "new ZipInputStream(new ByteArrayInputStream(data), DoJaEncoding.defaultCharset())" in path.read_text(encoding="utf-8"):
-              raise SystemExit("API-incompatible ZipInputStream Charset overload remains in JarInflater.")
-          PY
-      - name: Inspect API 19 BitmapFont codePoints compatibility
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - "$SOURCE_ROOT" <<'PY'
-          from pathlib import Path
-          import sys
-          root = Path(sys.argv[1])
-          candidates = list(root.glob("**/_BitmapFont.java"))
-          print(f"Found _BitmapFont.java candidates: {len(candidates)}")
-          for path in candidates:
-              lines = path.read_text(encoding="utf-8").splitlines()
-              hits = [i for i, line in enumerate(lines) if "codePoints" in line]
-              print(f"=== {path} ===")
-              if not hits:
-                  print("No literal codePoints call in this source.")
-              for hit in hits:
-                  start, end = max(0, hit - 12), min(len(lines), hit + 13)
-                  for index in range(start, end):
-                      print(f"{index + 1}: {lines[index]}")
-          PY
-
-      - name: Fix API 19 String.codePoints calls in BitmapFont
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - "$SOURCE_ROOT" <<'PY'
-          from pathlib import Path
-          import sys
-          root = Path(sys.argv[1])
-          candidates = list(root.glob("**/com/nttdocomo/ui/_BitmapFont.java"))
-          if len(candidates) != 1:
-              raise SystemExit(f"Expected exactly one _BitmapFont.java, found {len(candidates)}")
-          path = candidates[0]
-          source = path.read_text(encoding="utf-8")
-          render_old = "            int[] codePoints = lines[lineIndex].codePoints().toArray();"
-          render_new = "            int[] codePoints = codePointsOf(lines[lineIndex]);"
-          width_old = "        for (int codePoint : line.codePoints().toArray()) {" + chr(10) + "            width += advanceFor(codePoint, scale);" + chr(10) + "        }"
-          width_new = "        for (int index = 0; index < line.length();) {" + chr(10) + "            int codePoint = line.codePointAt(index);" + chr(10) + "            width += advanceFor(codePoint, scale);" + chr(10) + "            index += Character.charCount(codePoint);" + chr(10) + "        }"
-          helper_marker = "    private int lineWidth(String line) {"
-          helper_lines = [
-              "    /** API-19-compatible Unicode code-point iteration (preserves surrogate pairs). */",
-              "    private static int[] codePointsOf(String value) {",
-              "        int count = 0;",
-              "        for (int index = 0; index < value.length();) {",
-              "            int codePoint = value.codePointAt(index);",
-              "            index += Character.charCount(codePoint);",
-              "            count++;",
-              "        }",
-              "        int[] result = new int[count];",
-              "        int output = 0;",
-              "        for (int index = 0; index < value.length();) {",
-              "            int codePoint = value.codePointAt(index);",
-              "            result[output++] = codePoint;",
-              "            index += Character.charCount(codePoint);",
-              "        }",
-              "        return result;",
-              "    }",
-              ""
-          ]
-          helper = chr(10).join(helper_lines)
-          checks = [(render_old, "render codePoints call"), (width_old, "lineWidth codePoints loop"), (helper_marker, "lineWidth insertion marker")]
-          for needle, label in checks:
-              if source.count(needle) != 1:
-                  raise SystemExit(f"Expected exactly one {label}, found {source.count(needle)}")
-          source = source.replace(render_old, render_new, 1)
-          source = source.replace(width_old, width_new, 1)
-          source = source.replace(helper_marker, helper + helper_marker, 1)
-          if ".codePoints()" in source:
-              raise SystemExit("Unsupported String.codePoints() call remains in _BitmapFont.java")
-          path.write_text(source, encoding="utf-8")
-          print("Patched both String.codePoints() call sites using API-19-compatible codePointAt/charCount iteration.")
-          PY
-
-      - name: Build Android 4.4 API 19 debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Temporary runtime diagnostics for the Monster Hunter JAM crash.
-          python3 - "$SOURCE_ROOT" <<'PY'
-          from pathlib import Path
-          import sys
-
-          root = Path(sys.argv[1])
-
-          def replace_once(relative, old, new):
-              path = root / relative
-              data = path.read_text(encoding="utf-8")
-              count = data.count(old)
-              if count != 1:
-                  raise SystemExit(f"Expected one occurrence in {relative}, found {count}: {old!r}")
-              path.write_text(data.replace(old, new, 1), encoding="utf-8")
-
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              'private static final String DIAG_BUILD = "2026-11-11 15:55 led-blink";',
-              'private static final String DIAG_BUILD = "2026-11-22 api19 jam-crash-diagnostics";'
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              "private static final boolean SAVE_DIAGNOSTICS_ENABLED = false;",
-              "private static final boolean SAVE_DIAGNOSTICS_ENABLED = true;"
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/DisplayActivity.java",
-              "static final int DEFAULTS_VERSION = 1;",
-              "static final int DEFAULTS_VERSION = 2;"
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/DisplayActivity.java",
-              '.putString(KEY_DEBUG, "disable")',
-              '.putString(KEY_DEBUG, "enable")'
-          )
-          # Import runs in HomeActivity's process, not EntryActivity's game
-          # process. Install a process-wide handler here as well, so a crash
-          # during folder/JAM import is saved before Android terminates the app.
-          home_marker = "    @Override" + chr(10) + "    protected void onCreate(Bundle savedInstanceState) {"
-          home_handler = """    private static volatile boolean pocketDoJaCrashHandlerInstalled;
-
-              private static synchronized void installPocketDoJaCrashReportHandler(android.content.Context context) {
-                  if (pocketDoJaCrashHandlerInstalled) return;
-                  pocketDoJaCrashHandlerInstalled = true;
-                  final android.content.Context app = context.getApplicationContext();
-                  final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
-                  Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
-                      try {
-                          java.io.StringWriter trace = new java.io.StringWriter();
-                          throwable.printStackTrace(new java.io.PrintWriter(trace));
-                          String nl = System.getProperty("line.separator");
-                          String report = "PocketDoJa import/process crash report" + nl
-                                  + "time=" + new java.util.Date() + nl
-                                  + "thread=" + thread.getName() + nl
-                                  + "build=2026-11-22 api19 jam-crash-diagnostics" + nl + nl
-                                  + trace.toString();
-                          java.io.File[] destinations = {
-                                  new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(
-                                          android.os.Environment.DIRECTORY_DOWNLOADS), "pocketdoja-crash.txt"),
-                                  new java.io.File(app.getExternalFilesDir(null), "pocketdoja-crash.txt"),
-                                  new java.io.File(app.getFilesDir(), "pocketdoja-crash.txt")
-                          };
-                          for (java.io.File destination : destinations) {
-                              try {
-                                  java.io.File parent = destination.getParentFile();
-                                  if (parent != null) parent.mkdirs();
-                                  try (java.io.FileWriter writer = new java.io.FileWriter(destination, false)) {
-                                      writer.write(report);
-                                      writer.flush();
-                                  }
-                                  android.util.Log.e("OpenDoJa", "Crash report saved: " + destination, throwable);
-                                  break;
-                              } catch (Throwable writeFailure) {
-                                  android.util.Log.e("OpenDoJa", "Could not save crash report: " + destination, writeFailure);
-                              }
-                          }
-                      } catch (Throwable reportFailure) {
-                          android.util.Log.e("OpenDoJa", "Crash report generation failed", reportFailure);
-                      }
-                      if (previous != null) {
-                          previous.uncaughtException(thread, throwable);
-                      } else {
-                          android.os.Process.killProcess(android.os.Process.myPid());
-                          System.exit(10);
-                      }
-                  });
-              }
-
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {"""
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              home_marker,
-              home_handler
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              "        super.onCreate(savedInstanceState);",
-              "        super.onCreate(savedInstanceState);" + chr(10) + "        installPocketDoJaCrashReportHandler(this);"
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",              "ImportResult r = importJamFolder(treeUri, folder.documentId);",
-              """ImportResult r;
-                  try {
-                      r = importJamFolder(treeUri, folder.documentId);
-                  } catch (Exception importFailure) {
-                      opendoja.host.OpenDoJaLog.warn(HomeActivity.class, "JAM folder import failed unexpectedly", importFailure);
-                      r = new ImportResult();
-                      r.failed++;
-                      r.errors.add("Import failed: " + importFailure.getClass().getSimpleName() + ": " + importFailure.getMessage());
-                  }"""
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              "ImportResult r = importJamFolderFromFile(folder);",
-              """ImportResult r;
-                                      try {
-                                          r = importJamFolderFromFile(folder);
-                                      } catch (Exception importFailure) {
-                                          opendoja.host.OpenDoJaLog.warn(HomeActivity.class, "JAM file import failed unexpectedly", importFailure);
-                                          r = new ImportResult();
-                                          r.failed++;
-                                          r.errors.add("Import failed: " + importFailure.getClass().getSimpleName() + ": " + importFailure.getMessage());
-                                      }"""
-          )
-
-          # Persist uncaught crashes before Android terminates the process. The
-          # report is written synchronously so it survives an immediate FC and
-          # can be retrieved without reopening PocketDoJa.
-          replace_once(
-              "app/src/main/java/opendoja/android/EntryActivity.java",
-              "installCrashGuard();",
-              "installCrashGuard(this);"
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/EntryActivity.java",
-              "private static synchronized void installCrashGuard() {",
-              "private static synchronized void installCrashGuard(android.app.Activity activity) {"
-          )
-          old_crash_handler = "previousCrashHandler.uncaughtException(thread, throwable);"
-          new_crash_handler = """try {
-                      android.util.Log.e("OpenDoJa", "uncaught exception on thread " + thread.getName(), throwable);
-                  } catch (Throwable ignored) {
-                  }
-                  try {
-                      java.io.StringWriter trace = new java.io.StringWriter();
-                      throwable.printStackTrace(new java.io.PrintWriter(trace));
-                      String report = "PocketDoJa crash report\\n"
-                              + "time=" + new java.util.Date() + "\\n"
-                              + "thread=" + thread.getName() + "\\n"
-                              + "build=2026-11-22 api19 jam-crash-diagnostics\\n\\n"
-                              + trace.toString();
-                      java.io.File[] destinations = {
-                              new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(
-                                      android.os.Environment.DIRECTORY_DOWNLOADS), "pocketdoja-crash.txt"),
-                              new java.io.File(crashContext.getExternalFilesDir(null), "pocketdoja-crash.txt"),
-                              new java.io.File(crashContext.getFilesDir(), "pocketdoja-crash.txt")
-                      };
-                      boolean saved = false;
-                      for (java.io.File destination : destinations) {
-                          try {
-                              java.io.File parent = destination.getParentFile();
-                              if (parent != null) parent.mkdirs();
-                              try (java.io.FileWriter writer = new java.io.FileWriter(destination, false)) {
-                                  writer.write(report);
-                                  writer.flush();
-                              }
-                              android.util.Log.e("OpenDoJa", "Crash report saved: " + destination);
-                              saved = true;
-                              break;
-                          } catch (Throwable writeFailure) {
-                              android.util.Log.e("OpenDoJa", "Could not save crash report to " + destination, writeFailure);
-                          }
-                      }
-                      if (!saved) android.util.Log.e("OpenDoJa", "Crash report could not be persisted.");
-                  } catch (Throwable reportFailure) {
-                      android.util.Log.e("OpenDoJa", "Crash report generation failed.", reportFailure);
-                  }
-                  if (previousCrashHandler != null) {
-                      previousCrashHandler.uncaughtException(thread, throwable);
-                  } else {
-                      android.os.Process.killProcess(android.os.Process.myPid());
-                      System.exit(10);
-                  }"""
-          replace_once(
-              "app/src/main/java/opendoja/android/EntryActivity.java",
-              old_crash_handler,
-              new_crash_handler
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/EntryActivity.java",
-              "previousCrashHandler = Thread.getDefaultUncaughtExceptionHandler();",
-              "previousCrashHandler = Thread.getDefaultUncaughtExceptionHandler();\n        final android.content.Context crashContext = activity.getApplicationContext();"
-          )
-
-          # Add an always-on, per-session diagnostic log. Android 4.4 restricts
-          # third-party access to the global log buffer, so this records PocketDoJa
-          # lifecycle/import/launch events and stack traces directly.
-          session_logger = """    private static final Object POCKET_DOJA_LOG_LOCK = new Object();
-              private static java.io.File pocketDoJaSessionLog;
-
-              public static void logSession(android.content.Context context, String message, Throwable error) {
-                  synchronized (POCKET_DOJA_LOG_LOCK) {
-                      String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", java.util.Locale.US)
-                              .format(new java.util.Date());
-                      StringBuilder line = new StringBuilder()
-                              .append(time).append(" ")
-                              .append(android.os.Process.myPid()).append("/")
-                              .append(Thread.currentThread().getName()).append(" ")
-                              .append(message == null ? "" : message).append("\\n");
-                      if (error != null) {
-                          java.io.StringWriter trace = new java.io.StringWriter();
-                          error.printStackTrace(new java.io.PrintWriter(trace));
-                          line.append(trace).append("\\n");
-                      }
-                      java.io.File downloads = new java.io.File(
-                              android.os.Environment.getExternalStoragePublicDirectory(
-                                      android.os.Environment.DIRECTORY_DOWNLOADS), "PocketDoJa");
-                      java.io.File cachedFolder = pocketDoJaSessionLog == null
-                              ? null : pocketDoJaSessionLog.getParentFile();
-                      java.io.File[] folders = { downloads, cachedFolder,
-                              context.getExternalFilesDir("diagnostics"),
-                              new java.io.File(context.getFilesDir(), "diagnostics") };
-                      java.io.IOException lastFailure = null;
-                      boolean saved = false;
-                      String stamp = new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",
-                              java.util.Locale.US).format(new java.util.Date());
-                      for (java.io.File folder : folders) {
-                          if (folder == null) continue;
-                          try {
-                              if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory()) {
-                                  throw new java.io.IOException("Cannot create diagnostics folder: " + folder);
-                              }
-                              java.io.File target = cachedFolder != null && cachedFolder.equals(folder)
-                                      ? pocketDoJaSessionLog
-                                      : new java.io.File(folder, "pocketdoja_logcat_" + stamp + ".txt");
-                              try (java.io.FileOutputStream out = new java.io.FileOutputStream(target, true)) {
-                                  out.write(line.toString().getBytes(java.nio.charset.Charset.forName("UTF-8")));
-                                  out.flush();
-                              }
-                              pocketDoJaSessionLog = target;
-                              android.util.Log.i("OpenDoJa", "Session log saved: " + target.getAbsolutePath());
-                              saved = true;
-                              break;
-                          } catch (java.io.IOException failure) {
-                              lastFailure = failure;
-                              pocketDoJaSessionLog = null;
-                              android.util.Log.e("OpenDoJa", "Cannot write session log in " + folder, failure);
-                          }
-                      }
-                      if (!saved) {
-                          android.util.Log.e("OpenDoJa", "No writable PocketDoJa diagnostics location", lastFailure);
-                      }
-                      if (error == null) android.util.Log.i("OpenDoJa", message);
-                      else android.util.Log.e("OpenDoJa", message, error);
-                  }
-              }"""
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              """public class HomeActivity extends Activity {""",
-              """public class HomeActivity extends Activity {
-          """ + session_logger
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              """        installPocketDoJaCrashReportHandler(this);""",
-              """        installPocketDoJaCrashReportHandler(this);
-                  logSession(this, "APP_START build=" + DIAG_BUILD, null);"""
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              """    private void launchJam(File jam) {""",
-              """    private void launchJam(File jam) {
-                  logSession(this, "GAME_SELECTED jam=" + (jam == null ? "null" : jam.getAbsolutePath()), null);"""
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              """    private void startBatchImport(Uri treeUri, List<DiscoveredFolder> folders) {""",
-              """    private void startBatchImport(Uri treeUri, List<DiscoveredFolder> folders) {
-                  logSession(this, "IMPORT_START folders=" + (folders == null ? 0 : folders.size()) + " uri=" + treeUri, null);"""
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/HomeActivity.java",
-              """    private ImportResult importJamFolder(Uri treeUri, String targetDocumentId) {""",
-              """    private ImportResult importJamFolder(Uri treeUri, String targetDocumentId) {
-                  logSession(this, "IMPORT_FOLDER_BEGIN documentId=" + targetDocumentId + " uri=" + treeUri, null);"""
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/EntryActivity.java",
-              """        EntryActivity.gameId = gameId;""",
-              """        EntryActivity.gameId = gameId;
-                  HomeActivity.logSession(this, "GAME_ACTIVITY_START jam=" + gameId, null);"""
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/EntryActivity.java",
-              """        configureDebugLogging();""",
-              """        configureDebugLogging();
-                  HomeActivity.logSession(this, "GAME_LAUNCH_BEGIN jam=" + gameId, null);"""
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/EntryActivity.java",
-              """            opendoja.host.OpenDoJaLog.info(EntryActivity.class, "jam launch returned normally: " + application);""",
-              """            opendoja.host.OpenDoJaLog.info(EntryActivity.class, "jam launch returned normally: " + application);
-                      HomeActivity.logSession(this, "GAME_LAUNCH_RETURNED application=" + application, null);"""
-          )
-          replace_once(
-              "app/src/main/java/opendoja/android/EntryActivity.java",
-              """            android.util.Log.e("OpenDoJa", "game launch failed", throwable);""",
-              """            android.util.Log.e("OpenDoJa", "game launch failed", throwable);
-                      HomeActivity.logSession(this, "GAME_LAUNCH_FAILED", throwable);"""
-          )
-          print("Applied always-on PocketDoJa session logging and crash diagnostics.")
-          PY
-
-          # Add always-on launch-stage markers to the session TXT, independent
-          # of optional OpenDoJaLog settings. The last marker survives abrupt
-          # failures and identifies the exact stage reached on Android 4.4.
-          python3 - "$SOURCE_ROOT/app/src/main/java/opendoja/android/EntryActivity.java" <<'PY'
-          from pathlib import Path
-          import sys
-          path = Path(sys.argv[1])
-          source = path.read_text(encoding="utf-8")
-
-          replacements = [
-              ("File jam = resolveJamFile();",
-               'File jam = resolveJamFile();\n            HomeActivity.logSession(this, "GAME_STAGE_JAM_RESOLVED path=" + jam.getAbsolutePath(), null);',
-               "resolved JAM"),
-              ("File jar = opendoja.host.JamGameJarLocator.locate(jam);",
-               'File jar = opendoja.host.JamGameJarLocator.locate(jam);\n            HomeActivity.logSession(this, "GAME_STAGE_JAR_RESOLVED path=" + jar.getAbsolutePath() + " exists=" + jar.isFile() + " bytes=" + (jar.isFile() ? jar.length() : -1), null);',
-               "resolved JAR"),
-              ("File dex = JamDexHost.ensureDex(jar);",
-               'HomeActivity.logSession(this, "GAME_STAGE_DEX_CONVERSION_BEGIN jar=" + jar.getName(), null);\n            File dex = JamDexHost.ensureDex(jar);\n            HomeActivity.logSession(this, "GAME_STAGE_DEX_READY path=" + dex.getAbsolutePath() + " exists=" + dex.isFile() + " bytes=" + (dex.isFile() ? dex.length() : -1), null);',
-               "DEX conversion"),
-              ("return JamDexHost.createLoader(siblingDex, parent, appContext);",
-               'HomeActivity.logSession(EntryActivity.this, "GAME_STAGE_CLASSLOADER_CREATE_BEGIN dex=" + siblingDex.getAbsolutePath(), null);\n                ClassLoader loader = JamDexHost.createLoader(siblingDex, parent, appContext);\n                HomeActivity.logSession(EntryActivity.this, "GAME_STAGE_CLASSLOADER_READY type=" + loader.getClass().getName(), null);\n                return loader;',
-               "classloader creation"),
-              ("LaunchConfig config = JamLauncher.buildLaunchConfig(java.nio.file.Paths.get(jam.getAbsolutePath()), false,",
-               'HomeActivity.logSession(this, "GAME_STAGE_CONFIG_BUILD_BEGIN", null);\n            LaunchConfig config = JamLauncher.buildLaunchConfig(java.nio.file.Paths.get(jam.getAbsolutePath()), false,',
-               "launch config begin"),
-              ("IApplication application = DesktopLauncher.launch(config);",
-               'HomeActivity.logSession(this, "GAME_STAGE_CONFIG_READY configType=" + config.getClass().getName(), null);\n            HomeActivity.logSession(this, "GAME_STAGE_RUNTIME_START_BEGIN", null);\n            IApplication application = DesktopLauncher.launch(config);\n            HomeActivity.logSession(this, "GAME_STAGE_RUNTIME_START_RETURNED", null);',
-               "runtime launch")
-          ]
-          for old, new, label in replacements:
-              count = source.count(old)
-              if count != 1:
-                  raise SystemExit(f"{label}: expected exactly one insertion point, found {count}")
-              source = source.replace(old, new, 1)
-          path.write_text(source, encoding="utf-8")
-          print("Added six launch-stage diagnostic checkpoints to EntryActivity.")
-          PY
-          # Write the upstream NIO adapter sources separately; the L8 wrapper
-          # compiles them with the extracted NIO classes immediately before L8.
-          python3 - "$SOURCE_ROOT/.build-deps/nio-adapter-src/java/adapter" <<'PY'
-          from pathlib import Path
-          import sys
-
-          root = Path(sys.argv[1])
-          root.mkdir(parents=True, exist_ok=True)
-
-          (root / "HybridFileSystemProvider.java").write_text("""// Copyright (c) 2022, the R8 project authors. BSD-style license.
-          package java.adapter;
-
-          import android.os.StrictMode;
-          import android.os.StrictMode.ThreadPolicy;
-          import android.os.Build.VERSION;
-          import desugar.sun.nio.fs.DesugarDefaultFileSystemProvider;
-          import java.net.URI;
-          import java.nio.file.FileSystem;
-          import java.nio.file.FileSystems;
-          import java.nio.file.spi.FileSystemProvider;
-
-          public final class HybridFileSystemProvider {
-              private static final FileSystemProvider INSTANCE = getFileSystemProvider();
-              private static final FileSystem FILE_SYSTEM_INSTANCE =
-                      INSTANCE.getFileSystem(URI.create("file:///"));
-
-              private static FileSystemProvider getFileSystemProvider() {
-                  if (VERSION.SDK_INT >= 26) {
-                      return FileSystems.getDefault().provider();
-                  }
-                  try {
-                      Class.forName("android.os.Build");
-                      setThreadPolicy();
-                  } catch (ClassNotFoundException ignored) {
-                  }
-                  return DesugarDefaultFileSystemProvider.instance();
-              }
-
-              private static void setThreadPolicy() {
-                  ThreadPolicy policy = StrictMode.getThreadPolicy();
-                  StrictMode.setThreadPolicy(new ThreadPolicy.Builder(policy).permitDiskReads().build());
-              }
-
-              private HybridFileSystemProvider() {}
-
-              public static FileSystemProvider instance() {
-                  return INSTANCE;
-              }
-
-              public static FileSystem theFileSystem() {
-                  return FILE_SYSTEM_INSTANCE;
-              }
-          }
-          """, encoding="utf-8")
-
-          (root / "HybridFileTypeDetector.java").write_text("""// Copyright (c) 2022, the R8 project authors. BSD-style license.
-          package java.adapter;
-
-          import desugar.sun.nio.fs.DesugarDefaultFileTypeDetector;
-          import java.io.IOException;
-          import java.nio.file.Files;
-          import java.nio.file.Path;
-          import java.nio.file.spi.FileTypeDetector;
-
-          public final class HybridFileTypeDetector {
-              private HybridFileTypeDetector() {}
-
-              public static FileTypeDetector create() {
-                  try {
-                      Class.forName("java.nio.file.Files");
-                      return new PlatformFileTypeDetector();
-                  } catch (ClassNotFoundException ignored) {
-                      return DesugarDefaultFileTypeDetector.create();
-                  }
-              }
-
-              static class PlatformFileTypeDetector extends FileTypeDetector {
-                  @Override
-                  public String probeContentType(Path path) throws IOException {
-                      return Files.probeContentType(path);
-                  }
-              }
-          }
-          """, encoding="utf-8")
-
-          print("Prepared upstream NIO adapter source files for L8 compilation.")
-          PY
-
-      - name: Preserve Java classpath resources in the APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - "$SOURCE_ROOT/tools/build-api19-manual.sh" <<'PY'
-          from pathlib import Path
-          import sys
-          path = Path(sys.argv[1])
-          source = path.read_text(encoding="utf-8")
-          marker = 'zip -j -q "$OUT_DIR/unsigned.apk" "${DEX_FILES[@]}"\n'
-          addition = marker + '''# D8 consumes .class files but does not put arbitrary classpath resources
-          # into DEX. Re-add every non-class resource at its original classpath
-          # path so Class.getResourceAsStream() can resolve bundled ROM data.
-          RESOURCE_COUNT="$(find "$OUT_DIR/classes" -type f ! -name '*.class' | wc -l | tr -d ' ')"
-          if [[ "$RESOURCE_COUNT" -gt 0 ]]; then
-            (cd "$OUT_DIR/classes" && find . -type f ! -name '*.class' -print | sed 's#^\\./##' | zip -q "$OUT_DIR/unsigned.apk" -@)
-          fi
-          if [[ -d "$ROOT/opendoja/src/main/resources" ]]; then
-            EXPECTED_RESOURCE_COUNT="$(find "$ROOT/opendoja/src/main/resources" -type f | wc -l | tr -d ' ')"
-            if [[ "$RESOURCE_COUNT" -lt "$EXPECTED_RESOURCE_COUNT" ]]; then
-              echo "::error::Only $RESOURCE_COUNT classpath resources staged; expected at least $EXPECTED_RESOURCE_COUNT."
-              exit 1
-            fi
-          fi
-          '''
-          if source.count(marker) != 1:
-              raise SystemExit("Could not uniquely locate APK DEX assembly line")
-          if "Re-add every non-class resource" not in source:
-              source = source.replace(marker, addition, 1)
-              path.write_text(source, encoding="utf-8")
-          print("Patched manual builder to package all non-class classpath resources into APK.")
-          PY
-          grep -n -A20 'Re-add every non-class resource' "$SOURCE_ROOT/tools/build-api19-manual.sh"
-
-          python3 - "$SOURCE_ROOT" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" <<'PY'
-          from pathlib import Path
-          import sys
-          root = Path(sys.argv[1])
-          sha = sys.argv[2][:12]
-          run_number = sys.argv[3]
-          old = "2026-11-22 api19 jam-crash-diagnostics"
-          new = f"api19 build #{run_number} ({sha})"
-          targets = (
-              root / "app/src/main/java/opendoja/android/HomeActivity.java",
-              root / "app/src/main/java/opendoja/android/EntryActivity.java",
-          )
-          replaced = 0
-          for path in targets:
-              source = path.read_text(encoding="utf-8")
-              count = source.count(old)
-              if count:
+                      updated, count = re.subn(
+                  r'(<string\s+name="app_name"[^>]*>).*?(</string>)',
+                  lambda match: match.group(1) + f"PocketDoJa Perf {run_number}" + match.group(2),
+                  source, count=1, flags=re.DOTALL)
+          if count:
                   path.write_text(source.replace(old, new), encoding="utf-8")
                   replaced += count
               elif new not in source:
@@ -1723,12 +1037,13 @@ jobs:
           # Give this performance test a side-by-side package ID. The prior
           # debug APK was signed by a different ephemeral key; never require
           # uninstalling it or risking the user's existing game data.
-          python3 - "$SOURCE_ROOT" <<'PY'
+          python3 - "$SOURCE_ROOT" "$GITHUB_RUN_NUMBER" <<'PY'
           from pathlib import Path
           import sys, re
           root = Path(sys.argv[1])
+          run_number = sys.argv[2]
           old = "com.shibesan.pocketdoja"
-          new = "com.shibesan.pocketdoja.perftest"
+          new = f"com.shibesan.pocketdoja.perf{run_number}"
           changed = []
           targets = (list(root.rglob("AndroidManifest.xml")) + list(root.rglob("*.gradle")) +
           list(root.rglob("*.gradle.kts")) + list(root.rglob("*.sh")))
@@ -1823,14 +1138,96 @@ jobs:
           p.write_text(s, encoding="utf-8")
           print("Installed PERF_SAMPLE instrumentation for render queue, Canvas.paint and Java heap.")
           PY
+          # PERF_SAMPLE covers host Canvas.paint only. Measure actual DoJa surface
+          # flushes separately so game frame cadence is not confused with host paints.
+          python3 - "$SOURCE_ROOT/opendoja/src/main/java/opendoja/host/DoJaRuntime.java" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text(encoding="utf-8")
+          fields = """    private static long perfPresentWindowStartNanos = System.nanoTime();
+              private static long perfPresentFlushCount;
+              private static long perfPresentBoundaryCount;
+              private static long perfPresentTotalNanos;
+              private static long perfPresentMaxNanos;
+
+          """
+          field_anchor = "    private static final java.util.concurrent.atomic.AtomicInteger SESSION_COUNTER"
+          if "perfPresentWindowStartNanos" not in s:
+              if s.count(field_anchor) != 1:
+                  raise SystemExit("Could not locate DoJaRuntime present profiling field anchor")
+              s = s.replace(field_anchor, fields + field_anchor, 1)
+          method = """    private static void recordPresentPerformanceSample(long durationNanos, boolean frameBoundary) {
+                  synchronized (PERF_LOCK) {
+                      perfPresentFlushCount++;
+                      if (frameBoundary) perfPresentBoundaryCount++;
+                      perfPresentTotalNanos += Math.max(0L, durationNanos);
+                      perfPresentMaxNanos = Math.max(perfPresentMaxNanos, durationNanos);
+                      long now = System.nanoTime();
+                      long elapsed = now - perfPresentWindowStartNanos;
+                      if (elapsed >= 2000000000L) {
+                          double frameFps = perfPresentBoundaryCount * 1000000000.0d / elapsed;
+                          double flushRate = perfPresentFlushCount * 1000000000.0d / elapsed;
+                          double avgNotifyMs = perfPresentFlushCount == 0 ? 0.0d :
+                                  perfPresentTotalNanos / (double) perfPresentFlushCount / 1000000.0d;
+                          double maxNotifyMs = perfPresentMaxNanos / 1000000.0d;
+                          Runtime memory = Runtime.getRuntime();
+                          long heapUsed = memory.totalMemory() - memory.freeMemory();
+                          OpenDoJaLog.info(DoJaRuntime.class, String.format(java.util.Locale.US,
+                                  "PERF_PRESENT_SAMPLE frame_fps=%.2f frame_boundaries=%d flush_rate=%.2f flush_calls=%d avg_notify_ms=%.2f max_notify_ms=%.2f heap_used_bytes=%d window_ms=%d",
+                                  frameFps, perfPresentBoundaryCount, flushRate, perfPresentFlushCount,
+                                  avgNotifyMs, maxNotifyMs, heapUsed, elapsed / 1000000L));
+                          perfPresentWindowStartNanos = now;
+                          perfPresentFlushCount = 0L;
+                          perfPresentBoundaryCount = 0L;
+                          perfPresentTotalNanos = 0L;
+                          perfPresentMaxNanos = 0L;
+                      }
+                  }
+              }
+
+          """
+          method_anchor = "    public void notifySurfaceFlush(Canvas canvas, BufferedImage frame, boolean frameBoundary) {"
+          if "PERF_PRESENT_SAMPLE frame_fps=" not in s:
+              if s.count(method_anchor) != 1:
+                  raise SystemExit("Could not locate notifySurfaceFlush method")
+              s = s.replace(method_anchor, method + method_anchor, 1)
+              start = s.index(method_anchor)
+              brace = s.index("{", start)
+              depth = 0
+              end = None
+              for index in range(brace, len(s)):
+                  if s[index] == "{":
+                      depth += 1
+                  elif s[index] == "}":
+                      depth -= 1
+                      if depth == 0:
+                          end = index
+                          break
+              if end is None:
+                  raise SystemExit("Could not find end of notifySurfaceFlush")
+              body = s[brace + 1:end]
+              wrapped = (
+                  "{\n        final long perfPresentStartNanos = System.nanoTime();\n"
+                  "        try {" + body +
+                  "\n        } finally {\n"
+                  "            recordPresentPerformanceSample(System.nanoTime() - perfPresentStartNanos, frameBoundary);\n"
+                  "        }\n    }"
+              )
+              s = s[:brace] + wrapped + s[end + 1:]
+          p.write_text(s, encoding="utf-8")
+          print("Installed PERF_PRESENT_SAMPLE for DoJa frame-boundary flush rate and host presentation cost.")
+          PY
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
           "$SOURCE_ROOT/tools/build-api19-manual.sh"
-          APK="$SOURCE_ROOT/build-manual/PocketDoJa-legacy-v1.3.0a-api19-debug.apk"
-          if [ ! -s "$APK" ]; then
-            echo "::error::Build script finished but expected APK is missing or empty: $APK"
+          BUILT_APK="$SOURCE_ROOT/build-manual/PocketDoJa-legacy-v1.3.0a-api19-debug.apk"
+          APK="$SOURCE_ROOT/build-manual/PocketDoJa-api19-perf${GITHUB_RUN_NUMBER}.apk"
+          if [ ! -s "$BUILT_APK" ]; then
+            echo "::error::Build script finished but expected APK is missing or empty: $BUILT_APK"
             find "$SOURCE_ROOT/build-manual" -maxdepth 2 -type f -ls 2>/dev/null || true
             exit 1
           fi
+          cp "$BUILT_APK" "$APK"
           echo "APK produced: $APK"
           ls -lh "$APK"
           # Verify the compiled binary manifest, not only editable source XML.
@@ -1841,8 +1238,9 @@ jobs:
           fi
           ACTUAL_PACKAGE="$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\\([^']*\\)'.*/\\1/p" | head -1)"
           echo "Compiled APK application ID: $ACTUAL_PACKAGE"
-          if [ "$ACTUAL_PACKAGE" != "com.shibesan.pocketdoja.perftest" ]; then
-            echo "::error::Unsafe APK package ID '$ACTUAL_PACKAGE'; expected isolated test ID com.shibesan.pocketdoja.perftest. Refusing to upload."
+          EXPECTED_PACKAGE="com.shibesan.pocketdoja.perf${GITHUB_RUN_NUMBER}"
+          if [ "$ACTUAL_PACKAGE" != "$EXPECTED_PACKAGE" ]; then
+            echo "::error::Unsafe APK package ID '$ACTUAL_PACKAGE'; expected isolated test ID $EXPECTED_PACKAGE. Refusing to upload."
             exit 1
           fi
           echo "Isolated package identity verification PASS."
@@ -1953,7 +1351,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pocketdoja-android44-legacy-manual-debug
-          path: source/**/build-manual/PocketDoJa-legacy-v1.3.0a-api19-debug.apk
+          path: source/**/build-manual/PocketDoJa-api19-perf*.apk
           if-no-files-found: error
           retention-days: 14
 
