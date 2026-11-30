@@ -12,8 +12,8 @@ def replace_once(old: str, new: str, label: str) -> None:
     source = source.replace(old, new, 1)
 
 field_anchor = "    private final OglHardwareBackend hardware = OglHardwareBackend.create(this);\n"
-field_new = field_anchor + "    // After one unsupported hardware draw, keep the rest of this drawing batch\n    // on the software path to avoid repeated GPU readback / bitmap upload ping-pong.\n    private boolean hardwareSoftwareFallbackForBatch;\n"
-if "hardwareSoftwareFallbackForBatch" not in source:
+field_new = field_anchor + "    // After one unsupported hardware draw, keep the rest of this drawing batch\n    // on the software path to avoid repeated GPU readback / bitmap upload ping-pong.\n    private boolean hardwareSoftwareFallbackLatchedForBatch;\n"
+if "hardwareSoftwareFallbackLatchedForBatch" not in source:
     replace_once(field_anchor, field_new, "hardware batch fallback field")
 
 begin_old = """public final void beginDrawing() {
@@ -22,14 +22,15 @@ begin_old = """public final void beginDrawing() {
 }"""
 begin_new = """public final void beginDrawing() {
     host.markOpenGlesActivity();
-    hardwareSoftwareFallbackForBatch = false;
+    hardwareSoftwareFallbackSeenForBatch = false;
+    hardwareSoftwareFallbackLatchedForBatch = false;
     ogl.beginDrawing();
 }"""
-if "hardwareSoftwareFallbackForBatch = false;" not in source:
+if "hardwareSoftwareFallbackLatchedForBatch = false;" not in source:
     replace_once(begin_old, begin_new, "drawing-batch reset")
 
 clear_old = "    if (usesHardwareRenderer() && hardware.clear(mask)) {\n        return;\n    }"
-clear_new = "    if (!hardwareSoftwareFallbackForBatch && usesHardwareRenderer() && hardware.clear(mask)) {\n        return;\n    }"
+clear_new = "    if (!hardwareSoftwareFallbackLatchedForBatch && usesHardwareRenderer() && hardware.clear(mask)) {\n        return;\n    }"
 if clear_new not in source:
     replace_once(clear_old, clear_new, "clear fallback batch latch")
 
@@ -50,17 +51,19 @@ draw_new = """private void drawOgl(int mode, int first, int count, OglIndexSourc
     if (ogl.vertexPointer == null || count <= 0) {
         return;
     }
-    boolean hardwareEligible = usesHardwareRenderer() && !hardwareSoftwareFallbackForBatch;
+    boolean hardwareEligible = usesHardwareRenderer() && !hardwareSoftwareFallbackLatchedForBatch;
     if (hardwareEligible && hardware.draw(mode, first, count, indexSource)) {
         return;
     }
     if (hardwareEligible) {
-        // Synchronize the last GPU result once, then keep this whole batch on
-        // software. Re-entering GLES after each software fallback would force
-        // another full-surface upload, and the next fallback would read it back.
+        // Allow one isolated fallback and one possible return to GLES. If a
+        // second draw also falls back, stop ping-ponging for the rest of the batch.
         hardware.flushForReadback();
-        hardwareSoftwareFallbackForBatch = true;
-    } else if (!hardwareSoftwareFallbackForBatch) {
+        if (hardwareSoftwareFallbackSeenForBatch) {
+            hardwareSoftwareFallbackLatchedForBatch = true;
+        }
+        hardwareSoftwareFallbackSeenForBatch = true;
+    } else if (!hardwareSoftwareFallbackLatchedForBatch) {
         hardware.flushForReadback();
     }
     host.onSoftwareSurfaceMutation();
@@ -68,7 +71,7 @@ draw_new = """private void drawOgl(int mode, int first, int count, OglIndexSourc
     software.draw(mode, first, count, indexSource);
     SceneTrace.endDraw();
 }"""
-if "boolean hardwareEligible = usesHardwareRenderer() && !hardwareSoftwareFallbackForBatch;" not in source:
+if "boolean hardwareEligible = usesHardwareRenderer() && !hardwareSoftwareFallbackLatchedForBatch;" not in source:
     replace_once(draw_old, draw_new, "draw fallback batch latch")
 
 path.write_text(source, encoding="utf-8")
