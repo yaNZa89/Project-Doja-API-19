@@ -1764,6 +1764,35 @@ jobs:
               raise SystemExit("OGL performance stats logging patch verification failed")
           print("Applied API 19 0.5x OGL scene rendering and 2-second OGL timing diagnostics.")
           PY
+          # Give this performance test a side-by-side package ID. The prior
+          # debug APK was signed by a different ephemeral key; never require
+          # uninstalling it or risking the user's existing game data.
+          python3 - "$SOURCE_ROOT" <<'PY'
+          from pathlib import Path
+          import sys, re
+          root = Path(sys.argv[1])
+          old = "com.shibesan.pocketdoja"
+          new = "com.shibesan.pocketdoja.perftest"
+          changed = []
+          targets = list(root.rglob("AndroidManifest.xml")) + list(root.rglob("*.gradle")) + list(root.rglob("*.gradle.kts"))
+          for path in targets:
+              source = path.read_text(encoding="utf-8")
+              if old in source:
+                  path.write_text(source.replace(old, new), encoding="utf-8")
+                  changed.append(str(path.relative_to(root)))
+          if not changed:
+              raise SystemExit("Could not locate PocketDoJa package ID for safe side-by-side test")
+          for path in root.rglob("strings.xml"):
+              source = path.read_text(encoding="utf-8")
+              updated, count = re.subn(
+                  r'(<string\\s+name="app_name"[^>]*>).*?(</string>)',
+                  r'\\1PocketDoJa Perf Test\\2', source, count=1, flags=re.DOTALL)
+              if count:
+                  path.write_text(updated, encoding="utf-8")
+                  changed.append(str(path.relative_to(root)))
+          print("Side-by-side test package configured: " + new)
+          print("Updated: " + ", ".join(changed))
+          PY
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
           "$SOURCE_ROOT/tools/build-api19-manual.sh"
           APK="$SOURCE_ROOT/build-manual/PocketDoJa-legacy-v1.3.0a-api19-debug.apk"
