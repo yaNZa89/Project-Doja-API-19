@@ -9,6 +9,7 @@ on:
       - ".github/workflows/build-pocketdoja.yml"
       - ".github/workflows/emulator-api19.yml"
       - ".github/scripts/patch_cpu_skinning.py"
+      - ".github/scripts/patch_mixed_render_batch.py"
 
 permissions:
   contents: read
@@ -51,6 +52,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/patch_cpu_skinning.py "$SOURCE_ROOT/app/src/main/java/opendoja/host/ogl/AndroidOglHardwareBackend.java"
+
+      - name: Avoid repeated GPU-to-CPU fallback handoffs within one DoJa drawing batch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/patch_mixed_render_batch.py "$SOURCE_ROOT/opendoja/src/main/java/opendoja/host/ogl/OglRenderer.java"
 
       - name: Ensure Android 4.4 shared-storage write permission for TXT diagnostics
         shell: bash
