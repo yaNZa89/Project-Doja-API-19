@@ -1750,6 +1750,79 @@ jobs:
           print("Side-by-side test package configured: " + new)
           print("Updated: " + ", ".join(changed))
           PY
+          # Add low-overhead runtime frame profiling. This measures repaint-to-render
+          # queue delay and actual Canvas.paint duration; it deliberately does not
+          # claim to measure arbitrary game-loop logic outside the host paint path.
+          python3 - "$SOURCE_ROOT/opendoja/src/main/java/opendoja/host/DoJaRuntime.java" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text(encoding="utf-8")
+          fields = """    private static final Object PERF_LOCK = new Object();
+              private static long perfWindowStartNanos = System.nanoTime();
+              private static long perfPaintNanos;
+              private static long perfQueueNanos;
+              private static long perfMaxPaintNanos;
+              private static long perfFrameCount;
+              private static long perfCoalescedCount;
+          
+          """
+          anchor = "    private static final java.util.concurrent.atomic.AtomicInteger SESSION_COUNTER"
+          if "private static final Object PERF_LOCK" not in s:
+              if s.count(anchor) != 1:
+                  raise SystemExit("Could not locate DoJaRuntime profiling field anchor")
+              s = s.replace(anchor, fields + anchor, 1)
+          method_anchor = "    private void requestRender(RepaintRequest repaint, boolean repaintRequest) {"
+          method = """    private static void recordPerformanceSample(long queueNanos, long paintNanos) {
+                  synchronized (PERF_LOCK) {
+                      perfFrameCount++;
+                      perfQueueNanos += Math.max(0L, queueNanos);
+                      perfPaintNanos += Math.max(0L, paintNanos);
+                      perfMaxPaintNanos = Math.max(perfMaxPaintNanos, paintNanos);
+                      long now = System.nanoTime();
+                      long elapsed = now - perfWindowStartNanos;
+                      if (elapsed >= 2000000000L) {
+                          double fps = perfFrameCount * 1000000000.0d / elapsed;
+                          double avgQueueMs = perfFrameCount == 0 ? 0.0d :
+                                  perfQueueNanos / (double) perfFrameCount / 1000000.0d;
+                          double avgPaintMs = perfFrameCount == 0 ? 0.0d :
+                                  perfPaintNanos / (double) perfFrameCount / 1000000.0d;
+                          double maxPaintMs = perfMaxPaintNanos / 1000000.0d;
+                          Runtime memory = Runtime.getRuntime();
+                          long heapUsed = memory.totalMemory() - memory.freeMemory();
+                          OpenDoJaLog.info(DoJaRuntime.class, String.format(java.util.Locale.US,
+                                  "PERF_SAMPLE fps=%.2f frames=%d avg_queue_ms=%.2f avg_canvas_paint_ms=%.2f max_canvas_paint_ms=%.2f heap_used_bytes=%d window_ms=%d",
+                                  fps, perfFrameCount, avgQueueMs, avgPaintMs, maxPaintMs,
+                                  heapUsed, elapsed / 1000000L));
+                          perfWindowStartNanos = now;
+                          perfPaintNanos = 0L;
+                          perfQueueNanos = 0L;
+                          perfMaxPaintNanos = 0L;
+                          perfFrameCount = 0L;
+                      }
+                  }
+              }
+          
+          """
+          if "PERF_SAMPLE fps=" not in s:
+              if s.count(method_anchor) != 1:
+                  raise SystemExit("Could not locate requestRender method")
+              s = s.replace(method_anchor, method + method_anchor, 1)
+              s = s.replace(method_anchor + "\n        // Hibernating:",
+                            method_anchor + "\n        final long perfRequestNanos = System.nanoTime();\n        // Hibernating:", 1)
+              lambda_anchor = "        Runnable paintTask = () -> {\n            renderThread = Thread.currentThread();"
+              lambda_replacement = "        Runnable paintTask = () -> {\n            final long perfQueueDelay = System.nanoTime() - perfRequestNanos;\n            final long perfPaintStart = System.nanoTime();\n            renderThread = Thread.currentThread();"
+              if s.count(lambda_anchor) != 1:
+                  raise SystemExit("Could not locate render task start")
+              s = s.replace(lambda_anchor, lambda_replacement, 1)
+              finally_anchor = "            } finally {\n                releaseRenderSlot();\n                replayPendingRepaint();"
+              finally_replacement = "            } finally {\n                recordPerformanceSample(perfQueueDelay, System.nanoTime() - perfPaintStart);\n                releaseRenderSlot();\n                replayPendingRepaint();"
+              if s.count(finally_anchor) != 1:
+                  raise SystemExit("Could not locate render task finalizer")
+              s = s.replace(finally_anchor, finally_replacement, 1)
+          p.write_text(s, encoding="utf-8")
+          print("Installed PERF_SAMPLE instrumentation for render queue, Canvas.paint and Java heap.")
+          PY
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
           "$SOURCE_ROOT/tools/build-api19-manual.sh"
           APK="$SOURCE_ROOT/build-manual/PocketDoJa-legacy-v1.3.0a-api19-debug.apk"
