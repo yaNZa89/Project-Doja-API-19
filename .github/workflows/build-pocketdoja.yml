@@ -1,5 +1,5 @@
 name: Build PocketDoJa API 19 from uploaded ZIP
-# Rebuild trigger: verify Acrodea matrix-palette safety guard and MBAC transform cache; build-only.
+# Rebuild trigger: verify low-allocation MBAC transform and clipping fast paths; build-only.
 
 on:
   workflow_dispatch:
