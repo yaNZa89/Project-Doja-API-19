@@ -1,0 +1,85 @@
+name: Collect PocketDoJa performance source paths
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/collect-performance-source.yml"
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir source
+          unzip -q PocketDoJa_API19_pass20_fix1.zip -d source
+          SRC="$(find source -type f -path '*/tools/build-api19-manual.sh' -print -quit)"
+          test -n "$SRC"
+          echo "SOURCE_ROOT=${SRC%/tools/build-api19-manual.sh}" >> "$GITHUB_ENV"
+      - name: Collect focused source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$SOURCE_ROOT" <<'PY'
+          from pathlib import Path
+          import sys, shutil
+          root = Path(sys.argv[1])
+          out = Path("focused-source")
+          paths = [
+            "opendoja/src/main/java/opendoja/compat/sound/sampled/AndroidSourceDataLine.java",
+            "opendoja/src/main/java/opendoja/compat/sound/sampled/AudioSystem.java",
+            "opendoja/src/main/java/opendoja/audio/mld/MLDPlayer.java",
+            "opendoja/src/main/java/opendoja/audio/mld/MLDSynth.java",
+            "opendoja/src/main/java/opendoja/audio/mld/MLDPCMPlayer.java",
+            "opendoja/src/main/java/opendoja/audio/mld/AbstractMLDPlaybackEngine.java",
+            "opendoja/src/main/java/opendoja/audio/mld/BasicMLDPlaybackEngine.java",
+            "opendoja/src/main/java/opendoja/audio/mld/MLDResourceAudioEngine.java",
+            "opendoja/src/main/java/opendoja/audio/mld/MLDNativeADPCMDecoder.java",
+            "opendoja/src/main/java/opendoja/audio/mld/ma3/MA3MLDPlaybackEngine.java",
+            "opendoja/src/main/java/opendoja/compat/awt/Graphics2D.java",
+            "opendoja/src/main/java/opendoja/compat/awt/image/BufferedImage.java",
+            "opendoja/src/main/java/opendoja/compat/imageio/ImageIO.java",
+            "opendoja/src/main/java/opendoja/host/ogl/OglRenderer.java",
+            "opendoja/src/main/java/opendoja/host/ogl/OglSoftwareRenderer.java",
+            "opendoja/src/main/java/opendoja/host/OpenGlesRendererMode.java",
+            "opendoja/src/main/java/opendoja/host/ExternalFrameRenderer.java",
+            "opendoja/src/main/java/opendoja/host/HostOverlayRenderer.java",
+            "opendoja/src/main/java/com/nttdocomo/ui/Canvas.java",
+            "opendoja/src/main/java/com/nttdocomo/ui/AudioPresenter.java",
+            "opendoja/src/main/java/com/nttdocomo/ui/AudioTrackPresenter.java",
+            "opendoja/src/main/java/com/docomostar/ui/Canvas.java",
+            "opendoja/src/main/java/com/docomostar/ui/AudioPresenter.java",
+            "app/src/main/java/opendoja/android/ThemeRenderer.java",
+          ]
+          copied=[]
+          for rel in paths:
+            src=root/rel
+            if src.is_file():
+              dst=out/rel
+              dst.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(src,dst)
+              copied.append(rel)
+          # Include Android app Java/Kotlin source filenames and build configuration inventory.
+          inventory=[]
+          for base in (root/"app/src/main", root/"opendoja/src/main"):
+            if base.exists():
+              for p in sorted(base.rglob("*")):
+                if p.is_file() and (p.suffix in (".java",".kt",".xml")):
+                  inventory.append(str(p.relative_to(root)))
+          (out/"SOURCE_INVENTORY.txt").write_text("\n".join(inventory)+"\n")
+          (out/"COLLECTED_FILES.txt").write_text("\n".join(copied)+"\n")
+          print(f"Copied {len(copied)} focused source files; inventory has {len(inventory)} paths.")
+          print("\n".join(copied))
+          PY
+      - name: Upload focused source
+        uses: actions/upload-artifact@v4
+        with:
+          name: pocketdoja-focused-performance-source
+          path: focused-source/
+          if-no-files-found: error
+          retention-days: 14
