@@ -11,6 +11,7 @@ on:
       - ".github/scripts/patch_cpu_skinning.py"
       - ".github/scripts/patch_mixed_render_batch.py"
       - ".github/scripts/patch_acrodea_hardware_matrices.py"
+      - ".github/scripts/patch_figure_vertex_transform_cache.py"
 
 permissions:
   contents: read
@@ -65,6 +66,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/scripts/patch_acrodea_hardware_matrices.py "$SOURCE_ROOT"
+
+      - name: Cache repeated MBAC figure vertex transforms in DoJa 3D renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/patch_figure_vertex_transform_cache.py "$SOURCE_ROOT/opendoja/src/main/java/opendoja/g3d/Software3DContext.java"
 
       - name: Ensure Android 4.4 shared-storage write permission for TXT diagnostics
         shell: bash
