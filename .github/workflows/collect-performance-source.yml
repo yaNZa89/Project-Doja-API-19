@@ -55,6 +55,15 @@ jobs:
             "opendoja/src/main/java/com/docomostar/ui/Canvas.java",
             "opendoja/src/main/java/com/docomostar/ui/AudioPresenter.java",
             "app/src/main/java/opendoja/android/ThemeRenderer.java",
+            "app/src/main/java/opendoja/android/JamSurfaceView.java",
+            "app/src/main/java/opendoja/android/DisplayActivity.java",
+            "app/src/main/java/opendoja/android/JamDexHost.java",
+            "app/src/main/java/opendoja/android/MldBgmPlayer.java",
+            "app/src/main/java/opendoja/host/ogl/AndroidOglHardwareBackend.java",
+            "opendoja/src/main/java/opendoja/host/DesktopSurface.java",
+            "opendoja/src/main/java/opendoja/host/DoJaRuntime.java",
+            "opendoja/src/main/java/opendoja/host/OpenDoJaLaunchArgs.java",
+            "opendoja/src/main/java/com/nttdocomo/ui/ShortTimer.java",
           ]
           copied=[]
           for rel in paths:
