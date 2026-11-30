@@ -1728,23 +1728,23 @@ jobs:
           source = path.read_text(encoding="utf-8")
           import re
           pattern = re.compile(
-              r"    private static final int BUFFER_FRAMES = normalizeBufferFrames\\(\\s*"
-              r"opendoja\\.host\\.OpenDoJaLaunchArgs\\.getInt\\(opendoja\\.host\\.OpenDoJaLaunchArgs\\.MLD_BUFFER_FRAMES\\),\\s*"
-              r"SYNTH_PROFILE\\.defaultBufferFrames\\);\\s*"
-              r"private static final int LINE_BUFFER_FRAMES =\\s*"
-              r"opendoja\\.host\\.OpenDoJaLaunchArgs\\.getInt\\(opendoja\\.host\\.OpenDoJaLaunchArgs\\.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES \\* 4\\);",
+              r"    private static final int BUFFER_FRAMES = normalizeBufferFrames\(\s*"
+              r"opendoja\.host\.OpenDoJaLaunchArgs\.getInt\(opendoja\.host\.OpenDoJaLaunchArgs\.MLD_BUFFER_FRAMES\),\s*"
+              r"SYNTH_PROFILE\.defaultBufferFrames\);\s*"
+              r"private static final int LINE_BUFFER_FRAMES =\s*"
+              r"opendoja\.host\.OpenDoJaLaunchArgs\.getInt\(opendoja\.host\.OpenDoJaLaunchArgs\.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES \* 4\);",
               re.MULTILINE)
           new_buffer = (
-              "    private static final int CONFIGURED_BUFFER_FRAMES =\\n"
-              "            opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_BUFFER_FRAMES);\\n"
-              "    private static final int BUFFER_FRAMES = normalizeBufferFrames(\\n"
-              "            android.os.Build.VERSION.SDK_INT <= 22\\n"
-              "                    ? Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)\\n"
-              "                    : CONFIGURED_BUFFER_FRAMES,\\n"
-              "            SYNTH_PROFILE.defaultBufferFrames);\\n"
-              "    private static final int LINE_BUFFER_FRAMES = Math.max(\\n"
-              "            opendoja.host.OpenDoJaLaunchArgs.getInt(\\n"
-              "                    opendoja.host.OpenDoJaLaunchArgs.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES * 4),\\n"
+              "    private static final int CONFIGURED_BUFFER_FRAMES =\n"
+              "            opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_BUFFER_FRAMES);\n"
+              "    private static final int BUFFER_FRAMES = normalizeBufferFrames(\n"
+              "            android.os.Build.VERSION.SDK_INT <= 22\n"
+              "                    ? Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)\n"
+              "                    : CONFIGURED_BUFFER_FRAMES,\n"
+              "            SYNTH_PROFILE.defaultBufferFrames);\n"
+              "    private static final int LINE_BUFFER_FRAMES = Math.max(\n"
+              "            opendoja.host.OpenDoJaLaunchArgs.getInt(\n"
+              "                    opendoja.host.OpenDoJaLaunchArgs.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES * 4),\n"
               "            BUFFER_FRAMES * 2);"
           )
           source, count = pattern.subn(lambda _: new_buffer, source, count=1)
