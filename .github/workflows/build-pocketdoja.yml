@@ -1756,6 +1756,7 @@ jobs:
               print("API 19 MLD buffer declaration patch already present.")
           else:
               raise SystemExit("MLD buffer declaration state is unexpected.")
+          anchor = "                line = candidate;\n"
           log = """                OpenDoJaLog.info(MLDPCMPlayer.class,
                           "audio engine config sdk=" + android.os.Build.VERSION.SDK_INT
                                   + " synth=" + SYNTH_PROFILE.id
