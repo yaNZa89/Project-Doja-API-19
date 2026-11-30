@@ -1746,32 +1746,11 @@ jobs:
                           Math.round(surfaceHeight * OGL_API19_PERFORMANCE_SCALE)));
           """
               surface = surface.replace(marker, scale_code + marker, 1)
-          # Bilinear CPU upscaling is expensive on API 19. The game is low-resolution
-          # pixel art, so nearest-neighbour preserves sharp edges and costs one sample.
-          flush_at = surface.index("public synchronized void flushOglFrameToBitmap()")
-          upscale_start = surface.find("                } else {\\n                    int[] x0 = oglUpscaleX0;", flush_at)
-          upscale_end = surface.find("\\n                }\\n                image.getBitmap().setPixels", upscale_start)
-          if upscale_start < 0 or upscale_end < 0:
-              if "output[outputRow + x] = oglFramePixels[row0 + x0[x]]" not in surface:
-                  raise SystemExit("Could not locate OGL upscale loop")
-          else:
-              nearest = """                } else {
-                      int[] x0 = oglUpscaleX0;
-                      int[] y0 = oglUpscaleY0;
-                      for (int y = dstTop; y <= dstBottom; y++) {
-                          int sourceRow = y0[y] * renderWidth;
-                          int outputRow = y * surfaceWidth;
-                          for (int x = dstLeft; x <= dstRight; x++) {
-                              output[outputRow + x] = oglFramePixels[sourceRow + x0[x]] | 0xFF000000;
-                          }
-                      }"""
-              surface = surface[:upscale_start] + nearest + surface[upscale_end:]
-          surface_path.write_text(surface, encoding="utf-8")
           # Emit the OGL frame-budget counters to normal diagnostics (every 2 seconds).
           backend_path = Path(sys.argv[2])
           backend = backend_path.read_text(encoding="utf-8")
           stats_at = backend.index("    private void logStatsIfDue()")
-          stats_end = backend.find("\\n    }", stats_at)
+          stats_end = backend.find("\n    }", stats_at)
           stats = backend[stats_at:stats_end]
           stats = stats.replace("if (OpenDoJaLog.isDebugEnabled()) {", "{", 1)
           stats = stats.replace("OpenDoJaLog.debug(AndroidOglHardwareBackend.class,", "OpenDoJaLog.info(AndroidOglHardwareBackend.class,", 1)
@@ -1780,11 +1759,9 @@ jobs:
           verify = surface_path.read_text(encoding="utf-8")
           if "OGL_API19_PERFORMANCE_SCALE = 0.5f" not in verify:
               raise SystemExit("API 19 render scale patch verification failed")
-          if "output[outputRow + x] = oglFramePixels[sourceRow + x0[x]]" not in verify:
-              raise SystemExit("Fast OGL upscale patch verification failed")
           if "OpenDoJaLog.info(AndroidOglHardwareBackend.class," not in backend_path.read_text(encoding="utf-8"):
               raise SystemExit("OGL performance stats logging patch verification failed")
-          print("Applied API 19 0.5x OGL scene rendering, nearest-neighbour upscale, and 2-second OGL timing diagnostics.")
+          print("Applied API 19 0.5x OGL scene rendering and 2-second OGL timing diagnostics.")
           PY
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
           "$SOURCE_ROOT/tools/build-api19-manual.sh"
