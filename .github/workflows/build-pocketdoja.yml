@@ -1718,6 +1718,54 @@ jobs:
               raise SystemExit(f"Expected to stamp 3 diagnostic labels, replaced {replaced}")
           print(f"Stamped runtime TXT diagnostics with build #{run_number} ({sha}).")
           PY
+          # API 19 performance profile: render MLD PCM in 2048-frame blocks,
+          # while keeping the existing 4096-frame AudioTrack queue (same total
+          # queued duration, fewer/smoother producer writes under game load).
+          python3 - "$SOURCE_ROOT/opendoja/src/main/java/opendoja/audio/mld/MLDPCMPlayer.java" <<'PY'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old_buffer = """    private static final int BUFFER_FRAMES = normalizeBufferFrames(
+                  opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_BUFFER_FRAMES),
+                  SYNTH_PROFILE.defaultBufferFrames);
+          private static final int LINE_BUFFER_FRAMES =
+                  opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES * 4);"""
+          new_buffer = """    private static final int CONFIGURED_BUFFER_FRAMES =
+                  opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_BUFFER_FRAMES);
+          private static final int BUFFER_FRAMES = normalizeBufferFrames(
+                  android.os.Build.VERSION.SDK_INT <= 22
+                          ? Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)
+                          : CONFIGURED_BUFFER_FRAMES,
+                  SYNTH_PROFILE.defaultBufferFrames);
+          private static final int LINE_BUFFER_FRAMES = Math.max(
+                  opendoja.host.OpenDoJaLaunchArgs.getInt(
+                          opendoja.host.OpenDoJaLaunchArgs.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES * 4),
+                  BUFFER_FRAMES * 2);"""
+          if old_buffer in source:
+              source = source.replace(old_buffer, new_buffer, 1)
+          elif "CONFIGURED_BUFFER_FRAMES" not in source:
+              raise SystemExit("Could not uniquely locate MLD buffer declarations")
+          anchor = "                line = candidate;\n"
+          log = """                OpenDoJaLog.info(MLDPCMPlayer.class,
+                          "audio engine config sdk=" + android.os.Build.VERSION.SDK_INT
+                                  + " synth=" + SYNTH_PROFILE.id
+                                  + " sampleRate=" + OUTPUT_FORMAT.getFrameRate()
+                                  + " chunkFrames=" + BUFFER_FRAMES
+                                  + " lineBufferFrames=" + LINE_BUFFER_FRAMES);
+          """
+          if "audio engine config sdk=" not in source:
+              if source.count(anchor) != 1:
+                  raise SystemExit("Could not uniquely locate MLD output line assignment")
+              source = source.replace(anchor, log + anchor, 1)
+          path.write_text(source, encoding="utf-8")
+          check = path.read_text(encoding="utf-8")
+          if "Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)" not in check:
+              raise SystemExit("API 19 MLD chunk-size patch did not apply")
+          if "BUFFER_FRAMES * 2);" not in check or "audio engine config sdk=" not in check:
+              raise SystemExit("MLD line-buffer safety or diagnostics patch missing")
+          print("Applied API 19 MLD PCM chunk=2x default; output queue remains at least 2 chunks and logs actual settings.")
+          PY
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
           "$SOURCE_ROOT/tools/build-api19-manual.sh"
           APK="$SOURCE_ROOT/build-manual/PocketDoJa-legacy-v1.3.0a-api19-debug.apk"
