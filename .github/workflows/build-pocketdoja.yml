@@ -1718,28 +1718,8 @@ jobs:
               raise SystemExit(f"Expected to stamp 3 diagnostic labels, replaced {replaced}")
           print(f"Stamped runtime TXT diagnostics with build #{run_number} ({sha}).")
           PY
-          # Keep the renderer's original adaptive target sizing. Build #170's
-          # forced 0.5x width/height scene target regressed gameplay to 1-2 FPS
-          # on the user's API 19 test device, so do not inject a fixed scale.
-          # Leave the existing renderer and all game/audio assets untouched.
-          python3 - "$SOURCE_ROOT/app/src/main/java/opendoja/host/ogl/AndroidOglHardwareBackend.java" <<'PY'
-          from pathlib import Path
-          import sys
-          path = Path(sys.argv[1])
-          source = path.read_text(encoding="utf-8")
-          stats_at = source.find("    private void logStatsIfDue()")
-          if stats_at < 0:
-              raise SystemExit("Could not locate OGL timing diagnostics method")
-          stats_end = source.find("\\n    }", stats_at)
-          if stats_end < 0:
-              raise SystemExit("Could not locate end of OGL timing diagnostics method")
-          stats = source[stats_at:stats_end]
-          stats = stats.replace("if (OpenDoJaLog.isDebugEnabled()) {", "{", 1)
-          stats = stats.replace("OpenDoJaLog.debug(AndroidOglHardwareBackend.class,", "OpenDoJaLog.info(AndroidOglHardwareBackend.class,", 1)
-          source = source[:stats_at] + stats + source[stats_end:]
-          path.write_text(source, encoding="utf-8")
-          print("Restored original adaptive OGL render sizing; retained 2-second timing diagnostics.")
-          PY
+          # Do not inject a fixed render scale or patch renderer internals here.
+          # Preserve the source renderer's native adaptive sizing and timing behavior.
           # Give this performance test a side-by-side package ID. The prior
           # debug APK was signed by a different ephemeral key; never require
           # uninstalling it or risking the user's existing game data.
