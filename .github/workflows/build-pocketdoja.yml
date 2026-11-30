@@ -1718,63 +1718,73 @@ jobs:
               raise SystemExit(f"Expected to stamp 3 diagnostic labels, replaced {replaced}")
           print(f"Stamped runtime TXT diagnostics with build #{run_number} ({sha}).")
           PY
-          # API 19 performance profile: render MLD PCM in 2048-frame blocks,
-          # while keeping the existing 4096-frame AudioTrack queue (same total
-          # queued duration, fewer/smoother producer writes under game load).
-          python3 - "$SOURCE_ROOT/opendoja/src/main/java/opendoja/audio/mld/MLDPCMPlayer.java" <<'PY'
+          # API 19 gameplay performance profile: render OGL field geometry at
+          # half logical resolution, then use a cheap nearest-neighbour upscale.
+          # This reduces triangle fill, depth-buffer work, GPU readback and CPU
+          # colour conversion without touching the game's JAM/JAR/SP assets.
+          python3 - "$SOURCE_ROOT/opendoja/src/main/java/opendoja/host/DesktopSurface.java" "$SOURCE_ROOT/app/src/main/java/opendoja/host/ogl/AndroidOglHardwareBackend.java" <<'PY'
           from pathlib import Path
           import sys
-          path = Path(sys.argv[1])
-          source = path.read_text(encoding="utf-8")
-          import re
-          pattern = re.compile(
-              r"    private static final int BUFFER_FRAMES = normalizeBufferFrames\(\s*"
-              r"opendoja\.host\.OpenDoJaLaunchArgs\.getInt\(opendoja\.host\.OpenDoJaLaunchArgs\.MLD_BUFFER_FRAMES\),\s*"
-              r"SYNTH_PROFILE\.defaultBufferFrames\);\s*"
-              r"private static final int LINE_BUFFER_FRAMES =\s*"
-              r"opendoja\.host\.OpenDoJaLaunchArgs\.getInt\(opendoja\.host\.OpenDoJaLaunchArgs\.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES \* 4\);",
-              re.MULTILINE)
-          new_buffer = (
-              "    private static final int CONFIGURED_BUFFER_FRAMES =\n"
-              "            opendoja.host.OpenDoJaLaunchArgs.getInt(opendoja.host.OpenDoJaLaunchArgs.MLD_BUFFER_FRAMES);\n"
-              "    private static final int BUFFER_FRAMES = normalizeBufferFrames(\n"
-              "            android.os.Build.VERSION.SDK_INT <= 22\n"
-              "                    ? Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)\n"
-              "                    : CONFIGURED_BUFFER_FRAMES,\n"
-              "            SYNTH_PROFILE.defaultBufferFrames);\n"
-              "    private static final int LINE_BUFFER_FRAMES = Math.max(\n"
-              "            opendoja.host.OpenDoJaLaunchArgs.getInt(\n"
-              "                    opendoja.host.OpenDoJaLaunchArgs.MLD_LINE_BUFFER_FRAMES, BUFFER_FRAMES * 4),\n"
-              "            BUFFER_FRAMES * 2);"
-          )
-          source, count = pattern.subn(lambda _: new_buffer, source, count=1)
-          if count == 0 and "CONFIGURED_BUFFER_FRAMES" not in source:
-              raise SystemExit("Could not locate MLD buffer declarations with whitespace-tolerant match")
-          if count == 1:
-              print("Applied API 19 MLD buffer declaration patch.")
-          elif "Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)" in source:
-              print("API 19 MLD buffer declaration patch already present.")
-          else:
-              raise SystemExit("MLD buffer declaration state is unexpected.")
-          anchor = "                line = candidate;\n"
-          log = """                OpenDoJaLog.info(MLDPCMPlayer.class,
-                          "audio engine config sdk=" + android.os.Build.VERSION.SDK_INT
-                                  + " synth=" + SYNTH_PROFILE.id
-                                  + " sampleRate=" + OUTPUT_FORMAT.getFrameRate()
-                                  + " chunkFrames=" + BUFFER_FRAMES
-                                  + " lineBufferFrames=" + LINE_BUFFER_FRAMES);
+          surface_path = Path(sys.argv[1])
+          surface = surface_path.read_text(encoding="utf-8")
+          threshold = "    private static final float OGL_DOWNSCALE_THRESHOLD = 0.85f;"
+          scale = "    private static final float OGL_API19_PERFORMANCE_SCALE = 0.5f;"
+          if scale not in surface:
+              if surface.count(threshold) != 1:
+                  raise SystemExit("Could not locate OGL render scale constants")
+              surface = surface.replace(threshold, threshold + "\\n" + scale, 1)
+          marker = "        if (targetWidth > 0 && targetWidth < surfaceWidth * OGL_DOWNSCALE_THRESHOLD) {"
+          if "renderWidth = Math.min(renderWidth, Math.max(OGL_MIN_RENDER_SIZE" not in surface:
+              if surface.count(marker) != 1:
+                  raise SystemExit("Could not locate OGL render target sizing")
+              scale_code = """        // Performance-first API 19 profile for low-end KitKat GPUs/CPUs.
+                  // Only the OGL scene target is reduced; the final handset bitmap
+                  // and DoJa UI remain at their original logical dimensions.
+                  renderWidth = Math.min(renderWidth, Math.max(OGL_MIN_RENDER_SIZE,
+                          Math.round(surfaceWidth * OGL_API19_PERFORMANCE_SCALE)));
+                  renderHeight = Math.min(renderHeight, Math.max(OGL_MIN_RENDER_SIZE,
+                          Math.round(surfaceHeight * OGL_API19_PERFORMANCE_SCALE)));
           """
-          if "audio engine config sdk=" not in source:
-              if source.count(anchor) != 1:
-                  raise SystemExit("Could not uniquely locate MLD output line assignment")
-              source = source.replace(anchor, log + anchor, 1)
-          path.write_text(source, encoding="utf-8")
-          check = path.read_text(encoding="utf-8")
-          if "Math.max(CONFIGURED_BUFFER_FRAMES, SYNTH_PROFILE.defaultBufferFrames * 2)" not in check:
-              raise SystemExit("API 19 MLD chunk-size patch did not apply")
-          if "BUFFER_FRAMES * 2);" not in check or "audio engine config sdk=" not in check:
-              raise SystemExit("MLD line-buffer safety or diagnostics patch missing")
-          print("Applied API 19 MLD PCM chunk=2x default; output queue remains at least 2 chunks and logs actual settings.")
+              surface = surface.replace(marker, scale_code + marker, 1)
+          # Bilinear CPU upscaling is expensive on API 19. The game is low-resolution
+          # pixel art, so nearest-neighbour preserves sharp edges and costs one sample.
+          flush_at = surface.index("public synchronized void flushOglFrameToBitmap()")
+          upscale_start = surface.find("                } else {\\n                    int[] x0 = oglUpscaleX0;", flush_at)
+          upscale_end = surface.find("\\n                }\\n                image.getBitmap().setPixels", upscale_start)
+          if upscale_start < 0 or upscale_end < 0:
+              if "output[outputRow + x] = oglFramePixels[row0 + x0[x]]" not in surface:
+                  raise SystemExit("Could not locate OGL upscale loop")
+          else:
+              nearest = """                } else {
+                      int[] x0 = oglUpscaleX0;
+                      int[] y0 = oglUpscaleY0;
+                      for (int y = dstTop; y <= dstBottom; y++) {
+                          int sourceRow = y0[y] * renderWidth;
+                          int outputRow = y * surfaceWidth;
+                          for (int x = dstLeft; x <= dstRight; x++) {
+                              output[outputRow + x] = oglFramePixels[sourceRow + x0[x]] | 0xFF000000;
+                          }
+                      }"""
+              surface = surface[:upscale_start] + nearest + surface[upscale_end:]
+          surface_path.write_text(surface, encoding="utf-8")
+          # Emit the OGL frame-budget counters to normal diagnostics (every 2 seconds).
+          backend_path = Path(sys.argv[2])
+          backend = backend_path.read_text(encoding="utf-8")
+          stats_at = backend.index("    private void logStatsIfDue()")
+          stats_end = backend.find("\\n    }", stats_at)
+          stats = backend[stats_at:stats_end]
+          stats = stats.replace("if (OpenDoJaLog.isDebugEnabled()) {", "{", 1)
+          stats = stats.replace("OpenDoJaLog.debug(AndroidOglHardwareBackend.class,", "OpenDoJaLog.info(AndroidOglHardwareBackend.class,", 1)
+          backend = backend[:stats_at] + stats + backend[stats_end:]
+          backend_path.write_text(backend, encoding="utf-8")
+          verify = surface_path.read_text(encoding="utf-8")
+          if "OGL_API19_PERFORMANCE_SCALE = 0.5f" not in verify:
+              raise SystemExit("API 19 render scale patch verification failed")
+          if "output[outputRow + x] = oglFramePixels[sourceRow + x0[x]]" not in verify:
+              raise SystemExit("Fast OGL upscale patch verification failed")
+          if "OpenDoJaLog.info(AndroidOglHardwareBackend.class," not in backend_path.read_text(encoding="utf-8"):
+              raise SystemExit("OGL performance stats logging patch verification failed")
+          print("Applied API 19 0.5x OGL scene rendering, nearest-neighbour upscale, and 2-second OGL timing diagnostics.")
           PY
           chmod +x "$SOURCE_ROOT/tools/build-api19-manual.sh"
           "$SOURCE_ROOT/tools/build-api19-manual.sh"
