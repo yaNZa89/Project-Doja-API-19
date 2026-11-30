@@ -74,5 +74,48 @@ helper = """    private static void transformPointInto(float[] matrix, float x, 
 if "private static void transformPointInto(" not in source:
     replace_once(helper_anchor, helper + helper_anchor, "allocation-free figure vertex transform helper")
 
+
+polygon_scratch_anchor = "    private int[] rasterPixels;\\n"
+polygon_scratch_new = polygon_scratch_anchor + "    // Reused per-polygon transform workspace; projected polygons copy only final screen data.\\n    private float[] uiFigurePolygonScratch = new float[0];\\n"
+if "uiFigurePolygonScratch" not in source:
+    replace_once(polygon_scratch_anchor, polygon_scratch_new, "figure polygon scratch field")
+
+old_alloc = """            int[] indices = polygon.indices();
+            float[] transformed = new float[indices.length * 3];
+            for (int i = 0; i < indices.length; i++) {"""
+new_alloc = """            int[] indices = polygon.indices();
+            int transformedLength = indices.length * 3;
+            if (uiFigurePolygonScratch.length < transformedLength) {
+                uiFigurePolygonScratch = Arrays.copyOf(uiFigurePolygonScratch, transformedLength);
+            }
+            float[] transformed = uiFigurePolygonScratch;
+            for (int i = 0; i < indices.length; i++) {"""
+if "float[] transformed = uiFigurePolygonScratch;" not in source:
+    replace_once(old_alloc, new_alloc, "reuse per-polygon transform workspace")
+
+clip_anchor = """        if (count < 3) {
+            return null;
+        }
+        float[] clippedPoints = new float[Math.max(18, (count * 2 + 2) * 3)];"""
+clip_new = """        if (count < 3) {
+            return null;
+        }
+        // Most model polygons are already inside each clip plane. Avoid allocating
+        // and copying four arrays per polygon when clipping does not change coverage.
+        boolean allInside = true;
+        for (int i = 0; i < count; i++) {
+            if (planeDistance(points[i * 3], points[i * 3 + 1], points[i * 3 + 2],
+                    ax, ay, az, aw) < 0f) {
+                allInside = false;
+                break;
+            }
+        }
+        if (allInside) {
+            return new ClippedPolygon(points, textureCoords, vertexModulationColors);
+        }
+        float[] clippedPoints = new float[Math.max(18, (count * 2 + 2) * 3)];"""
+if "boolean allInside = true;" not in source:
+    replace_once(clip_anchor, clip_new, "clip-plane no-allocation fast path")
+
 path.write_text(source, encoding="utf-8")
 print("Added per-figure indexed-vertex transform caching to the DoJa 3D software renderer.")
