@@ -75,8 +75,8 @@ if "private static void transformPointInto(" not in source:
     replace_once(helper_anchor, helper + helper_anchor, "allocation-free figure vertex transform helper")
 
 
-polygon_scratch_anchor = "    private int[] rasterPixels;\\n"
-polygon_scratch_new = polygon_scratch_anchor + "    // Reused per-polygon transform workspace; projected polygons copy only final screen data.\\n    private float[] uiFigurePolygonScratch = new float[0];\\n"
+polygon_scratch_anchor = "    private int[] rasterPixels;\n"
+polygon_scratch_new = polygon_scratch_anchor + "    // Reused per-polygon transform workspace; projected polygons copy only final screen data.\n    private float[] uiFigurePolygonScratch = new float[0];\n"
 if "uiFigurePolygonScratch" not in source:
     replace_once(polygon_scratch_anchor, polygon_scratch_new, "figure polygon scratch field")
 
