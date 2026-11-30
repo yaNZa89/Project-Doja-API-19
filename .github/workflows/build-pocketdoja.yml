@@ -1718,51 +1718,27 @@ jobs:
               raise SystemExit(f"Expected to stamp 3 diagnostic labels, replaced {replaced}")
           print(f"Stamped runtime TXT diagnostics with build #{run_number} ({sha}).")
           PY
-          # API 19 gameplay performance profile: render OGL field geometry at
-          # half logical resolution, then use a cheap nearest-neighbour upscale.
-          # This reduces triangle fill, depth-buffer work, GPU readback and CPU
-          # colour conversion without touching the game's JAM/JAR/SP assets.
-          python3 - "$SOURCE_ROOT/opendoja/src/main/java/opendoja/host/DesktopSurface.java" "$SOURCE_ROOT/app/src/main/java/opendoja/host/ogl/AndroidOglHardwareBackend.java" <<'PY'
+          # Keep the renderer's original adaptive target sizing. Build #170's
+          # forced 0.5x width/height scene target regressed gameplay to 1-2 FPS
+          # on the user's API 19 test device, so do not inject a fixed scale.
+          # Leave the existing renderer and all game/audio assets untouched.
+          python3 - "$SOURCE_ROOT/app/src/main/java/opendoja/host/ogl/AndroidOglHardwareBackend.java" <<'PY'
           from pathlib import Path
           import sys
-          surface_path = Path(sys.argv[1])
-          surface = surface_path.read_text(encoding="utf-8")
-          threshold = "    private static final float OGL_DOWNSCALE_THRESHOLD = 0.85f;"
-          scale = "    private static final float OGL_API19_PERFORMANCE_SCALE = 0.5f;"
-          if scale not in surface:
-              if surface.count(threshold) != 1:
-                  raise SystemExit("Could not locate OGL render scale constants")
-              surface = surface.replace(threshold, threshold + "\n" + scale, 1)
-          marker = "        if (targetWidth > 0 && targetWidth < surfaceWidth * OGL_DOWNSCALE_THRESHOLD) {"
-          if "renderWidth = Math.min(renderWidth, Math.max(OGL_MIN_RENDER_SIZE" not in surface:
-              if surface.count(marker) != 1:
-                  raise SystemExit("Could not locate OGL render target sizing")
-              scale_code = """        // Performance-first API 19 profile for low-end KitKat GPUs/CPUs.
-                  // Only the OGL scene target is reduced; the final handset bitmap
-                  // and DoJa UI remain at their original logical dimensions.
-                  renderWidth = Math.min(renderWidth, Math.max(OGL_MIN_RENDER_SIZE,
-                          Math.round(surfaceWidth * OGL_API19_PERFORMANCE_SCALE)));
-                  renderHeight = Math.min(renderHeight, Math.max(OGL_MIN_RENDER_SIZE,
-                          Math.round(surfaceHeight * OGL_API19_PERFORMANCE_SCALE)));
-          """
-              surface = surface.replace(marker, scale_code + marker, 1)
-          surface_path.write_text(surface, encoding="utf-8")
-          # Emit the OGL frame-budget counters to normal diagnostics (every 2 seconds).
-          backend_path = Path(sys.argv[2])
-          backend = backend_path.read_text(encoding="utf-8")
-          stats_at = backend.index("    private void logStatsIfDue()")
-          stats_end = backend.find("\n    }", stats_at)
-          stats = backend[stats_at:stats_end]
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          stats_at = source.find("    private void logStatsIfDue()")
+          if stats_at < 0:
+              raise SystemExit("Could not locate OGL timing diagnostics method")
+          stats_end = source.find("\\n    }", stats_at)
+          if stats_end < 0:
+              raise SystemExit("Could not locate end of OGL timing diagnostics method")
+          stats = source[stats_at:stats_end]
           stats = stats.replace("if (OpenDoJaLog.isDebugEnabled()) {", "{", 1)
           stats = stats.replace("OpenDoJaLog.debug(AndroidOglHardwareBackend.class,", "OpenDoJaLog.info(AndroidOglHardwareBackend.class,", 1)
-          backend = backend[:stats_at] + stats + backend[stats_end:]
-          backend_path.write_text(backend, encoding="utf-8")
-          verify = surface_path.read_text(encoding="utf-8")
-          if "OGL_API19_PERFORMANCE_SCALE = 0.5f" not in verify:
-              raise SystemExit("API 19 render scale patch verification failed")
-          if "OpenDoJaLog.info(AndroidOglHardwareBackend.class," not in backend_path.read_text(encoding="utf-8"):
-              raise SystemExit("OGL performance stats logging patch verification failed")
-          print("Applied API 19 0.5x OGL scene rendering and 2-second OGL timing diagnostics.")
+          source = source[:stats_at] + stats + source[stats_end:]
+          path.write_text(source, encoding="utf-8")
+          print("Restored original adaptive OGL render sizing; retained 2-second timing diagnostics.")
           PY
           # Give this performance test a side-by-side package ID. The prior
           # debug APK was signed by a different ephemeral key; never require
