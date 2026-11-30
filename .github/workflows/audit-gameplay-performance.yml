@@ -1,6 +1,10 @@
 name: Audit PocketDoJa gameplay performance (API 19)
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/audit-gameplay-performance.yml"
+      - "PocketDoJa_API19_pass20_fix1.zip"
 permissions:
   contents: read
 jobs:
@@ -35,10 +39,10 @@ jobs:
           root = Path(sys.argv[1])
           files = list(root.rglob("*.java")) + list(root.rglob("*.kt"))
           groups = {
-            "AUDIO APIs and codecs": r"MediaPlayer|SoundPool|AudioTrack|AudioManager|javax\\.microedition\\.media|Manager\\.createPlayer|PlayerListener|VolumeControl|Audio\\.|MFI|MA3|\\.mld|\\.wav|\\.mp3|\\.mid|\\.midi",
-            "RENDERING and frame pacing": r"Canvas|SurfaceView|SurfaceHolder|Choreographer|onDraw|paint\\(|drawImage|drawRGB|flushGraphics|repaint|postInvalidate|BitmapFactory|createBitmap|lockCanvas|unlockCanvasAndPost|vsync|frameRate|FPS",
-            "THREADS and timing": r"Thread\\(|new Thread|Executor|HandlerThread|ScheduledExecutor|sleep\\(|wait\\(|notify|join\\(|System\\.currentTimeMillis|nanoTime|TimerTask|postDelayed",
-            "DEX and class loading": r"com\\.android\\.dx|DexClassLoader|DexFile|runDx|processAllFiles|dexFor|rewritten\\.jar"
+            "AUDIO APIs and codecs": r"MediaPlayer|SoundPool|AudioTrack|AudioManager|javax\.microedition\.media|Manager\.createPlayer|PlayerListener|VolumeControl|Audio\.|MFI|MA3|\.mld|\.wav|\.mp3|\.mid|\.midi",
+            "RENDERING and frame pacing": r"Canvas|SurfaceView|SurfaceHolder|Choreographer|onDraw|paint\(|drawImage|drawRGB|flushGraphics|repaint|postInvalidate|BitmapFactory|createBitmap|lockCanvas|unlockCanvasAndPost|vsync|frameRate|FPS",
+            "THREADS and timing": r"Thread\(|new Thread|Executor|HandlerThread|ScheduledExecutor|sleep\(|wait\(|notify|join\(|System\.currentTimeMillis|nanoTime|TimerTask|postDelayed",
+            "DEX and class loading": r"com\.android\.dx|DexClassLoader|DexFile|runDx|processAllFiles|dexFor|rewritten\.jar"
           }
           out = []
           out.append("# PocketDoJa API 19 gameplay performance source audit")
@@ -64,8 +68,8 @@ jobs:
             rel = p.relative_to(root).as_posix()
             if any(k in rel.lower() for k in ("audio", "sound", "media", "game", "canvas", "render", "launcher", "activity")):
               out.append(f"- {rel}")
-          Path("pocketdoja-performance-audit.md").write_text("\\n".join(out)+"\\n", encoding="utf-8")
-          print("\\n".join(out[:80]))
+          Path("pocketdoja-performance-audit.md").write_text("\n".join(out)+"\n", encoding="utf-8")
+          print("\n".join(out[:80]))
           PY
       - name: Upload audit report
         uses: actions/upload-artifact@v4
