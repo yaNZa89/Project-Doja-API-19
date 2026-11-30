@@ -1179,47 +1179,41 @@ jobs:
           source = path.read_text(encoding="utf-8")
           render_old = "            int[] codePoints = lines[lineIndex].codePoints().toArray();"
           render_new = "            int[] codePoints = codePointsOf(lines[lineIndex]);"
-          width_old = """        for (int codePoint : line.codePoints().toArray()) {
-            width += advanceFor(codePoint, scale);
-        }"""
-          width_new = """        for (int index = 0; index < line.length();) {
-            int codePoint = line.codePointAt(index);
-            width += advanceFor(codePoint, scale);
-            index += Character.charCount(codePoint);
-        }"""
+          width_old = "        for (int codePoint : line.codePoints().toArray()) {" + chr(10) + "            width += advanceFor(codePoint, scale);" + chr(10) + "        }"
+          width_new = "        for (int index = 0; index < line.length();) {" + chr(10) + "            int codePoint = line.codePointAt(index);" + chr(10) + "            width += advanceFor(codePoint, scale);" + chr(10) + "            index += Character.charCount(codePoint);" + chr(10) + "        }"
           helper_marker = "    private int lineWidth(String line) {"
-          helper = """    /** API-19-compatible Unicode code-point iteration (preserves surrogate pairs). */
-              private static int[] codePointsOf(String value) {
-                  int count = 0;
-                  for (int index = 0; index < value.length();) {
-                      int codePoint = value.codePointAt(index);
-                      index += Character.charCount(codePoint);
-                      count++;
-                  }
-                  int[] result = new int[count];
-                  int output = 0;
-                  for (int index = 0; index < value.length();) {
-                      int codePoint = value.codePointAt(index);
-                      result[output++] = codePoint;
-                      index += Character.charCount(codePoint);
-                  }
-                  return result;
-              }
-          
-"""
-          if source.count(render_old) != 1:
-              raise SystemExit(f"Expected one render codePoints call, found {source.count(render_old)}")
-          if source.count(width_old) != 1:
-              raise SystemExit(f"Expected one lineWidth codePoints loop, found {source.count(width_old)}")
-          if source.count(helper_marker) != 1:
-              raise SystemExit(f"Expected one lineWidth insertion marker, found {source.count(helper_marker)}")
+          helper_lines = [
+              "    /** API-19-compatible Unicode code-point iteration (preserves surrogate pairs). */",
+              "    private static int[] codePointsOf(String value) {",
+              "        int count = 0;",
+              "        for (int index = 0; index < value.length();) {",
+              "            int codePoint = value.codePointAt(index);",
+              "            index += Character.charCount(codePoint);",
+              "            count++;",
+              "        }",
+              "        int[] result = new int[count];",
+              "        int output = 0;",
+              "        for (int index = 0; index < value.length();) {",
+              "            int codePoint = value.codePointAt(index);",
+              "            result[output++] = codePoint;",
+              "            index += Character.charCount(codePoint);",
+              "        }",
+              "        return result;",
+              "    }",
+              ""
+          ]
+          helper = chr(10).join(helper_lines)
+          checks = [(render_old, "render codePoints call"), (width_old, "lineWidth codePoints loop"), (helper_marker, "lineWidth insertion marker")]
+          for needle, label in checks:
+              if source.count(needle) != 1:
+                  raise SystemExit(f"Expected exactly one {label}, found {source.count(needle)}")
           source = source.replace(render_old, render_new, 1)
           source = source.replace(width_old, width_new, 1)
           source = source.replace(helper_marker, helper + helper_marker, 1)
           if ".codePoints()" in source:
               raise SystemExit("Unsupported String.codePoints() call remains in _BitmapFont.java")
           path.write_text(source, encoding="utf-8")
-          print("Patched both String.codePoints() call sites with API-19-compatible codePointAt/charCount iteration.")
+          print("Patched both String.codePoints() call sites using API-19-compatible codePointAt/charCount iteration.")
           PY
 
       - name: Build Android 4.4 API 19 debug APK
