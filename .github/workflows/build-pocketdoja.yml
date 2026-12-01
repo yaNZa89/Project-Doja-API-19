@@ -45,7 +45,7 @@ jobs:
           echo "SOURCE_ROOT=$SOURCE_ROOT" >> "$GITHUB_ENV"
           test -f "$SOURCE_ROOT/app/src/main/AndroidManifest.xml"
 
-      - name: Fix API 19 JAM scanner filesystem crash from user Logcat
+      - name: Fix API 19 JAM scanner filesystem compatibility
         shell: bash
         run: |
           set -euo pipefail
